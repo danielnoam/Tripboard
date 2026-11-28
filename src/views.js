@@ -4132,6 +4132,28 @@
   // ---------- Categories ----------
   // One list for all your trips, synced (categories.json). Removing one
   // moves its places in your trips to Other; Undo brings both back.
+  // Mockup: a category's icon, picked from the set or an uploaded image.
+  const PICK_ICONS = ["camera", "utensils", "coffee", "wine", "beer", "trees", "mountain", "waves", "palm", "sun", "landmark", "castle", "church", "music", "ticket", "sparkles",
+    "bag", "shirt", "gift", "heart", "star", "bed", "train", "plane", "bus", "car", "bike", "ship", "pin", "map", "flag", "tag"];
+  const mockIcons = window.mockIcons = {};
+  const catMark = (id) => mockIcons[id] && mockIcons[id].startsWith("data:") ? el("img.cat-img", { src: mockIcons[id], alt: "" }) : icon(mockIcons[id] || catIcon(id));
+  let iconBox = null;
+  function openIconPick(id, from) {
+    if (iconBox) iconBox.remove();
+    const cur = mockIcons[id] || catIcon(id);
+    const set = (v) => { mockIcons[id] = v; iconBox.remove(); iconBox = null; render(); };
+    const file = el("input", { type: "file", accept: "image/*", hidden: true });
+    iconBox = el("div.quick-menu.icon-pick", { role: "dialog", "aria-label": i18n.t("Pick an icon") },
+      el("div.icon-grid", { role: "radiogroup" }, PICK_ICONS.map((n) => el("button" + (n === cur ? ".on" : ""), { type: "button", role: "radio", "aria-checked": String(n === cur), "aria-label": n, onclick: () => set(n) }, icon(n)))),
+      el("hr"),
+      el("button.icon-up", { type: "button", onclick: () => file.click() }, icon("upload"), el("span", { text: i18n.t("Upload an image") })),
+      file);
+    document.body.append(iconBox);
+    const c = from.getBoundingClientRect(), r = iconBox.getBoundingClientRect(), M8 = 8;
+    const left = i18n.dir === "rtl" ? c.right - r.width : c.left;
+    iconBox.style.left = Math.max(M8, Math.min(innerWidth - r.width - M8, left)) + "px";
+    iconBox.style.top = Math.min(c.bottom + 4, innerHeight - r.height - M8) + "px";
+  }
   function renderCategories(main) {
     $("title").textContent = i18n.t("Categories");
     const list = cats();
@@ -4150,7 +4172,9 @@
           SET.setCategories(asSaved(before.filter(([x]) => x !== id)));
         }, () => SET.setCategories(asSaved(before)));
       });
-      return el("li", {},
+      const ib = el("button.cat-icon", { type: "button", "aria-label": i18n.t("Icon for {name}", { name }), "aria-haspopup": "dialog",
+        onclick: (e) => openIconPick(id, e.currentTarget) }, catMark(id));
+      return el("li", {}, ib,
         el("span.cat-name", {}, input, el("span.dim", { text: i18n.tn(count(id), "1 place", "{n} places") })),
         el("span.cat-btns", {},
           el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} up", { name }), disabled: i === 0, onclick: () => move(-1) }, icon("arrowUp")),
