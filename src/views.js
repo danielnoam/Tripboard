@@ -4174,8 +4174,8 @@
       });
       const ib = el("button.cat-icon", { type: "button", "aria-label": i18n.t("Icon for {name}", { name }), "aria-haspopup": "dialog",
         onclick: (e) => openIconPick(id, e.currentTarget) }, catMark(id));
-      return el("li", {}, ib,
-        el("span.cat-name", {}, input, el("span.dim", { text: i18n.tn(count(id), "1 place", "{n} places") })),
+      return el("li", {},
+        el("span.cat-name", {}, el("span.cat-row", {}, ib, input), el("span.dim", { text: i18n.tn(count(id), "1 place", "{n} places") })),
         el("span.cat-btns", {},
           el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} up", { name }), disabled: i === 0, onclick: () => move(-1) }, icon("arrowUp")),
           el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} down", { name }), disabled: i === list.length - 1, onclick: () => move(1) }, icon("arrowDown")),
