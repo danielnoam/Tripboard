@@ -284,9 +284,10 @@
     f.reset();
     pasteImp = "want";
     $("pasteImp").replaceChildren(...M.IMPORTANCE.map(([id, label]) =>
-      el("button.imp-" + id, { type: "button", role: "radio", "aria-checked": String(id === pasteImp), text: label,
-        onclick: () => { pasteImp = id; for (const b of $("pasteImp").children) b.setAttribute("aria-checked", String(b.classList.contains("imp-" + id))); } })));
+      el("button.imp-" + id, { type: "button", role: "radio", "aria-checked": String(id === pasteImp),
+        onclick: () => { pasteImp = id; for (const b of $("pasteImp").children) b.setAttribute("aria-checked", String(b.classList.contains("imp-" + id))); } }, impFlag(id), el("span", { text: label }))));
     $("pasteCat").replaceChildren(el("option", { value: "", text: i18n.t("From the search") }), ...cats().map(([id, label]) => el("option", { value: id, text: label })));
+    paintCatPick($("pasteCat"));
     const days = M.tripDays(trip, placesOf(trip.id));
     $("pasteDay").hidden = !trip.start;
     $("pasteDayInput").hidden = !!trip.start;
@@ -442,8 +443,30 @@
     main.append(el("p.dim.version", { text: i18n.t("Version {version}", { version: window.Tripboard.version }) }));
   }
 
+  // Importance as a flag in its colour.
+  const impFlag = (id) => icon("flag", "imp-flag imp-" + id);
+  // A category <select> shown as a button and a menu with each category's
+  // icon; the select stays the form's value, so the rest reads it as before.
+  function paintCatPick(sel) {
+    let btn = sel.nextElementSibling;
+    if (!btn || !btn.classList.contains("cat-pick")) {
+      btn = el("button.cat-pick", { type: "button", "aria-haspopup": "menu", onclick: (e) => openCatPick(sel, e.currentTarget, e.detail === 0) });
+      sel.after(btn);
+      sel.hidden = true;
+      sel.addEventListener("change", () => paintCatPick(sel));
+    }
+    const o = sel.selectedOptions[0];
+    btn.setAttribute("aria-label", (sel.labels[0] ? sel.labels[0].textContent + ": " : "") + (o ? o.text : ""));
+    btn.replaceChildren(o && o.value ? icon(catIcon(o.value)) : icon("search"), el("span", { text: o ? o.text : "" }), icon("chevron"));
+  }
+  function openCatPick(sel, btn, keyboard) {
+    const c = btn.getBoundingClientRect();
+    openQuick(btn, sel.labels[0] ? sel.labels[0].textContent : "", [...sel.options].map((o) => [o.value ? catIcon(o.value) : "search", o.text,
+      () => { sel.value = o.value; sel.dispatchEvent(new Event("change")); btn.focus(); }]), i18n.dir === "rtl" ? c.right : c.left, c.bottom + 4, keyboard);
+    [...qBox.children][sel.selectedIndex].classList.add("on");
+  }
   // ---------- A trip's board ----------
-  const SORTS = [["time", i18n.t("Time")], ["area", i18n.t("Destination")]];
+  const SORTS = [["time", i18n.t("Time"), "calendar"], ["area", i18n.t("Destination"), "pin"]];
   const sortsOf = (trip) => SORTS.filter(([id]) => id !== "area" || trip.destinations.length);
   function pickSort(id, seg) {
     segWas = segSpot(seg);
@@ -464,9 +487,9 @@
     if (!document.body.classList.contains("land")) main.append(hero);
 
     const controls = el("div.controls", {},
-      el("div.seg.sorts", { role: "tablist", "aria-label": i18n.t("Sort places by") }, segBubble(), sortsOf(trip).map(([id, label]) =>
-        el("button", { type: "button", role: "tab", "aria-selected": String(view.sort === id), text: label,
-          onclick: (e) => pickSort(id, e.currentTarget.parentNode) }))),
+      el("div.seg.sorts", { role: "tablist", "aria-label": i18n.t("Sort places by") }, segBubble(), sortsOf(trip).map(([id, label, ico]) =>
+        el("button", { type: "button", role: "tab", "aria-selected": String(view.sort === id),
+          onclick: (e) => pickSort(id, e.currentTarget.parentNode) }, icon(ico), el("span", { text: label })))),
       places.length ? el("div.filters", { role: "group", "aria-label": i18n.t("Show") }, filterChips(trip)) : null);
     if (document.body.classList.contains("land")) $("title").after(controls);
     else main.append(controls);
@@ -2490,6 +2513,7 @@
   // The header's icon: the place's category, or the journey's mode.
   function paintBadge() {
     $("placeBadge").replaceChildren(icon(journey ? MODE_ICON[mode] : catIcon($("categorySelect").value)));
+    paintCatPick($("categorySelect"));
   }
   // A journey's header: where it leaves from and where it goes.
   function paintRoute() {
@@ -2603,8 +2627,8 @@
   });
   function paintImportance() {
     $("importanceSeg").replaceChildren(...M.IMPORTANCE.map(([id, label]) =>
-      el("button.imp-" + id, { type: "button", role: "radio", "aria-checked": String(importance === id), text: label,
-        onclick: () => { importance = id; paintImportance(); } })));
+      el("button.imp-" + id, { type: "button", role: "radio", "aria-checked": String(importance === id),
+        onclick: () => { importance = id; paintImportance(); } }, impFlag(id), el("span", { text: label }))));
   }
   // Your rating: tap a star to give that many, tap the same one again to take it away.
   function paintRating() {
@@ -3195,11 +3219,11 @@
     const n = (key) => placesOf(trip.id).reduce((m, p) => m.set(p[key], (m.get(p[key]) || 0) + 1), new Map());
     const imp = n("importance");
     return {
-      cat: { title: i18n.t("Categories"), key: "mapCats", many: (k) => i18n.tn(k, "1 category", "{n} categories"),
+      cat: { title: i18n.t("Categories"), ico: "tag", key: "mapCats", many: (k) => i18n.tn(k, "1 category", "{n} categories"),
         items: tripCats(trip).map((c) => ({ ...c, mark: () => icon(catIcon(c.id)) })) },
-      imp: { title: i18n.t("Importance"), key: "only", many: (k) => i18n.tn(k, "1 level", "{n} levels"),
-        items: M.IMPORTANCE.map(([id, name]) => ({ id, name, n: imp.get(id) || 0, mark: () => el("span.dot.imp-" + id) })) },
-      stars: { title: i18n.t("Rating"), key: "stars", one: true,
+      imp: { title: i18n.t("Importance"), ico: "flag", key: "only", many: (k) => i18n.tn(k, "1 level", "{n} levels"),
+        items: M.IMPORTANCE.map(([id, name]) => ({ id, name, n: imp.get(id) || 0, mark: () => impFlag(id) })) },
+      stars: { title: i18n.t("Rating"), ico: "star", key: "stars", one: true,
         items: STAR_CHOICES().map(([id, name, short]) => ({ id, name, short, n: placesOf(trip.id).filter((p) => !M.isJourney(p) && (!id || M.filterPlaces([p], { stars: id }).length)).length })) },
     };
   }
@@ -3220,7 +3244,7 @@
       const picked = f.one ? (on ? [on] : []) : f.items.filter((c) => view[f.key].includes(c.id));
       return el("button.chip.pick.filter-pick", { type: "button", "aria-pressed": String(picked.length > 0), "aria-haspopup": "menu", "data-which": which,
         "aria-expanded": String(filterMenu.open === which), onclick: (e) => filterMenu(trip, which, e.currentTarget) },
-        on ? null : picked.length === 1 ? picked[0].mark() : null, on ? on.short : !picked.length ? f.title : picked.length === 1 ? picked[0].name : f.many(picked.length), icon("chevron"));
+        on ? null : picked.length === 1 ? picked[0].mark() : f.ico ? icon(f.ico, "lead") : null, on ? on.short : !picked.length ? f.title : picked.length === 1 ? picked[0].name : f.many(picked.length), icon("chevron"));
     };
     // Rating only once a place has one (or the filter is on).
     const rated = view.stars || placesOf(trip.id).some((p) => p.rating);
@@ -3255,7 +3279,7 @@
       if (f.one) {
         const row = (c) => el("button", { type: "button", role: "menuitemradio", "aria-checked": String(view[f.key] === c.id),
           onclick: () => { view[f.key] = c.id; remember(); paint(); render(); } },
-          el("span.box.radio", {}, view[f.key] === c.id ? icon("check") : null), +c.id ? el("span.star", { text: "★", "aria-hidden": "true" }) : null, el("span.grow", { text: c.name }), c.id ? el("span.dim", { text: String(c.n) }) : null);
+          el("span.box.radio", {}, view[f.key] === c.id ? icon("check") : null), c.id ? icon("star", +c.id ? "rate-star" : "rate-star none") : el("span.box-gap"), el("span.grow", { text: c.name }), c.id ? el("span.dim", { text: String(c.n) }) : null);
         box.replaceChildren(row(f.items[0]), el("hr"), ...f.items.slice(1, -1).map(row), el("hr"), row(f.items[f.items.length - 1]));
         return;
       }
@@ -4689,7 +4713,8 @@
     qFrom = from;
     qBox = el("div.quick-menu", { role: "menu", "aria-label": label }, items.map(([ico, text, go, danger]) =>
       el("button" + (danger ? ".danger" : ""), { type: "button", role: "menuitem", onclick: () => { closeQuick(); go(); } }, icon(ico), el("span", { text }))));
-    document.body.append(qBox);
+    // Inside an open dialog, so it sits above it (a modal is on the top layer).
+    (from.closest("dialog[open]") || document.body).append(qBox);
     const r = qBox.getBoundingClientRect(), M8 = 8, vw = innerWidth, vh = innerHeight;
     if (keyboard) { const c = from.getBoundingClientRect(); x = i18n.dir === "rtl" ? c.right : c.left; y = c.bottom; }
     const left = i18n.dir === "rtl" ? x - r.width : x;
