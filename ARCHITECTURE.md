@@ -102,6 +102,16 @@ here: fix them in keel, release it, then `node tools/keel-sync.js v<x.y.z>`.
 What the app gives up on purpose, said plainly. A change that adds one
 adds a line here.
 
+- A category's icon can be an image you upload. The app crops it to a
+  64 px square and keeps it as a data: URL (16,000 characters at most)
+  in your categories (localStorage, categories.json) and in every trip
+  whose places use that category (`trip.catIcons`). So the image goes
+  wherever the trip goes: to the people you share it with and, on a
+  published trip, to anyone with its link. An app older than this keeps a
+  shared trip's icons only until it saves that trip. Only PNG, JPEG and
+  WebP data: URLs are kept (never SVG), and the CSP already allows `data:`
+  images.
+
 - Any app can share text into Tripboard (Android's Share, or the web
   app's share target). It only fills the Add to a trip sheet: nothing is
   kept until the person picks a trip and leaves Add a place with a name,

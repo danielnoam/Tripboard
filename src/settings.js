@@ -18,7 +18,7 @@
 //               or not asked yet (null), and the unit ("c", "f", or "" for
 //               this device's usual one)
 //   categories  your own list of place categories, once you change the
-//               defaults: { list: [{ id, name? }], at }. GitHub sync keeps it
+//               defaults: { list: [{ id, name?, icon? }], at }. GitHub sync keeps it
 //               in categories.json, and the newer list wins.
 //   keySync     whether the map and search keys travel in the sync repo's
 //               keys.json: { on, at }. The newer change wins, and while
@@ -60,10 +60,11 @@
     keySync: { on: false, at: "" },
   };
   const aiOf = (c) => (c && typeof c.deleting === "boolean" && typeof c.at === "string" ? { deleting: c.deleting, at: c.at } : null);
+  const catIconOk = (v) => { const M = (typeof window === "object" && window.Tripboard && window.Tripboard.model) || (typeof require === "function" && require("./model.js")); return M.isCatIcon(v); };
   const catsOf = (c) => {
     if (!c || !Array.isArray(c.list) || typeof c.at !== "string") return null;
     const list = c.list.filter((x) => x && typeof x.id === "string" && /^[\w-]{1,40}$/.test(x.id)).slice(0, 60)
-      .map((x) => (typeof x.name === "string" && x.name.trim() ? { id: x.id, name: x.name.trim().slice(0, 40) } : { id: x.id }));
+      .map((x) => ({ id: x.id, ...(typeof x.name === "string" && x.name.trim() ? { name: x.name.trim().slice(0, 40) } : {}), ...(catIconOk(x.icon) ? { icon: x.icon } : {}) }));
     return list.length ? { list, at: c.at } : null;
   };
   const newPersonId = () => "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);

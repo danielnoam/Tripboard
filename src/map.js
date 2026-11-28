@@ -331,7 +331,7 @@
       // A day's route shows its order; otherwise the category's icon.
       const T2 = window.Tripboard;
       if (n) el.textContent = String(n);
-      else if (T2 && T2.icon) el.replaceChildren(T2.icon(T2.catIcon(p.category)));
+      else if (T2 && T2.catMark) el.replaceChildren(T2.catMark(p.category, p.trip));
       else el.textContent = "";
       // Its name, shown by styles.css on hover and when selected, or always (View sheet).
       const label = document.createElement("span");

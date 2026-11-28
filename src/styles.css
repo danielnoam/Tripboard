@@ -1594,7 +1594,9 @@ div.fold { cursor: inherit; }
 .cat-row { display: flex; align-items: stretch; gap: var(--space-2); }
 .cat-row + .dim { padding-inline-start: calc(40px + var(--space-2)); }
 .cat-icon { flex: none; display: grid; place-items: center; width: 40px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--text); cursor: pointer; }
-.cat-img { width: 22px; height: 22px; border-radius: 5px; object-fit: cover; }
+img.icon.cat-img { object-fit: cover; border-radius: 4px; }
+.pin img.icon.cat-img { border-radius: 50%; }
+.cat-icon .icon { width: 22px; height: 22px; }
 .icon-pick { min-width: 0; width: min(312px, calc(100vw - 16px)); white-space: normal; }
 .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
 .icon-grid button { justify-content: center; padding: 0; }

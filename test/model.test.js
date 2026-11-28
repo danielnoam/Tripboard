@@ -360,6 +360,25 @@ test("your categories: defaults until changed, Other always there, unknown ones 
   assert.strictEqual(M.catName(M.CATEGORIES, carried.trips[0], "cMarkets"), "Markets");
 });
 
+test("a category's icon: one of the app's or a small image, kept in your list and carried by the trips that use it", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  assert.ok(M.isCatIcon("coffee") && M.isCatIcon(PNG));
+  assert.ok(!M.isCatIcon("rocket") && !M.isCatIcon("data:image/svg+xml;base64,PHN2Zz4=") && !M.isCatIcon("data:image/png;base64," + "A".repeat(M.CAT_IMAGE_MAX)));
+  const mine = M.catList([{ id: "food", icon: "coffee" }, { id: "cOnsen", name: "Onsen", icon: PNG }, { id: "sight", icon: "rocket" }]);
+  assert.deepStrictEqual(mine.slice(0, 3), [["food", "Food & drink", "coffee"], ["cOnsen", "Onsen", PNG], ["sight", "Sights"]]);
+  assert.deepStrictEqual(M.catsSaved(mine.slice(0, 2)), [{ id: "food", icon: "coffee" }, { id: "cOnsen", name: "Onsen", icon: PNG }]);
+  const doc = M.sanitizeDoc({ trips: [{ id: "t", name: "K" }], places: [P({ id: "a", category: "cOnsen" }), P({ id: "b", category: "sight" })] });
+  const carried = M.carryCats(doc, mine);
+  assert.deepStrictEqual(carried.trips[0].catIcons, { cOnsen: PNG });
+  assert.strictEqual(M.carryCats(carried, mine), carried);
+  // Someone else's: the icon the trip carries; a bad one is dropped on the way in.
+  assert.strictEqual(M.catIconOf(M.CATEGORIES, carried.trips[0], "cOnsen"), PNG);
+  assert.strictEqual(M.catIconOf(M.CATEGORIES, carried.trips[0], "sight"), null);
+  assert.deepStrictEqual(M.sanitizeDoc({ trips: [{ id: "t", name: "K", catIcons: { a: "coffee", b: "rocket" } }], places: [] }).trips[0].catIcons, { a: "coffee" });
+  // Published and duplicated trips keep them.
+  assert.deepStrictEqual(M.publishedOf(carried, carried.trips[0]).trip.catIcons, { cOnsen: PNG });
+});
+
 test("a swipe: sideways, far and quick enough; the other way in right to left", () => {
   assert.strictEqual(M.swipeStep(-80, 10, 200, false), 1);
   assert.strictEqual(M.swipeStep(80, 10, 200, false), -1);

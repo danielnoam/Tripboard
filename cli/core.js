@@ -193,7 +193,22 @@ function findCat(cats, key) {
   if (!k || !c) throw new Error("No category " + JSON.stringify(key) + ". Categories: " + cats.map(([id, n]) => n + " (" + id + ")").join(", ") + ".");
   return c;
 }
-const asSaved = (l) => l.map(([id, name]) => (M.CATEGORY.get(id) === name ? { id } : { id, name }));
+const asSaved = M.catsSaved;
+// The icon add/update_category were given: undefined (leave it), null (its own again) or one to keep.
+function catIconArg(a) {
+  if (a.bytes && a.bytes.length) {
+    const type = imageType(a.bytes);
+    const url = type ? dataUrl(type, a.bytes) : "";
+    if (!M.isCatImage(url)) throw new Error("An icon image is a PNG, JPEG or WebP up to 11 KB; a 64 px square is what the app makes.");
+    return url;
+  }
+  if (a.icon === undefined || a.icon === "") return undefined;
+  if (a.icon === "none") return null;
+  if (!M.CAT_ICONS.includes(a.icon)) throw new Error("An icon is one of: " + M.CAT_ICONS.join(", ") + ", or none.");
+  return a.icon;
+}
+// An image icon is a long data: URL; a chat sees that there is one, not the bytes.
+const catIconLabel = (icon) => (M.isCatImage(icon) ? "image" : icon);
 
 // What a trip looks like to a person or a model: the trip, its places by
 // day, its expenses with totals, its people and its files (names only).
@@ -203,7 +218,7 @@ function tripView(doc, trip, cats) {
   const list = catsOf(cats);
   const used = [...new Set(places.map((p) => p.category))];
   return {
-    trip,
+    trip: trip.catIcons ? { ...trip, catIcons: Object.fromEntries(Object.entries(trip.catIcons).map(([id, v]) => [id, catIconLabel(v)])) } : trip,
     places: places.slice().sort((a, b) => String(a.day || "9999").localeCompare(String(b.day || "9999")) || String(a.time || "").localeCompare(String(b.time || "")))
       .map((p) => { const d = M.destOf(trip, p); return d ? { ...p, destination: d } : p; }),
     categories: Object.fromEntries(used.map((id) => [id, M.catName(list, trip, id)])),
@@ -594,11 +609,12 @@ const ops = {
     if (!name) throw new Error("A category needs a name.");
     const l = catsOf(ctx.cats);
     if (l.some(([, n]) => n.toLowerCase() === name.toLowerCase())) throw new Error("There's already a category called " + name + ".");
+    const icon = catIconArg(a);
     const id = "c" + M.newId();
     const at = l.findIndex(([x]) => x === "other");
-    l.splice(at < 0 ? l.length : at, 0, [id, name]);
+    l.splice(at < 0 ? l.length : at, 0, icon ? [id, name, icon] : [id, name]);
     ctx.setCats(asSaved(l));
-    return { id, name };
+    return { id, name, ...(icon ? { icon: catIconLabel(icon) } : {}) };
   },
   updateCategory(doc, a, ctx) {
     const l = catsOf(ctx.cats);
@@ -607,8 +623,10 @@ const ops = {
     if (a.name) {
       const name = String(a.name).trim().slice(0, 40);
       if (l.some(([x, n]) => x !== id && n.toLowerCase() === name.toLowerCase())) throw new Error("There's already a category called " + name + ".");
-      l[i] = [id, name];
+      l[i] = [id, name, ...l[i].slice(2)];
     }
+    const icon = catIconArg(a);
+    if (icon !== undefined) l[i] = icon ? [id, l[i][1], icon] : [id, l[i][1]];
     if (a.position != null && a.position !== "") {
       const to = Math.max(0, Math.min(l.length - 1, Math.round(+a.position) - 1));
       const [c] = l.splice(i, 1);
@@ -616,7 +634,7 @@ const ops = {
       i = to;
     }
     ctx.setCats(asSaved(l));
-    return { id, name: l[i][1], position: i + 1 };
+    return { id, name: l[i][1], position: i + 1, icon: l[i][2] ? catIconLabel(l[i][2]) : "its own" };
   },
   // Its places, in every trip you may edit, move to Other, as in the app.
   deleteCategory(doc, a, ctx) {
@@ -735,7 +753,7 @@ const queries = {
   listCategories(st) {
     const counts = new Map();
     for (const p of st.doc.places) counts.set(p.category, (counts.get(p.category) || 0) + 1);
-    return catsOf(st.cats).map(([id, name], i) => ({ id, name, position: i + 1, builtIn: M.CATEGORY.has(id), places: counts.get(id) || 0 }));
+    return catsOf(st.cats).map(([id, name, icon], i) => ({ id, name, position: i + 1, builtIn: M.CATEGORY.has(id), places: counts.get(id) || 0, ...(icon ? { icon: catIconLabel(icon) } : {}) }));
   },
   // A file's record and bytes (null when its bytes aren't in the repo).
   async getFile(st, a) {

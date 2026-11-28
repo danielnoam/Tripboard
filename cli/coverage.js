@@ -30,6 +30,7 @@ const fields = {
     members: ["remove_person", "get_trip"],
     share: ["update_sharing"],
     cats: "auto: carried from your categories on every write (model.carryCats), as the app does",
+    catIcons: "auto: carried from your categories' icons (add/update_category) on every write (model.carryCats), as the app does",
   },
   place: {
     id: made, trip: made, createdAt: made, updatedAt: made, by: made,
@@ -142,7 +143,7 @@ const repo = {
 const ui = "device: the app's screens only";
 const model = {
   sanitizeFile: "cli", MAX_FILE_MB: "cli", MAX_NOTE: "cli", hasBytes: "cli", linkUrl: "cli", linkHost: "auto: sanitizeFile names a link after its site with it", SECTIONS: "cli", access: "cli", can: "cli", ownTrip: "cli", duplicateTrip: "cli", publishedOf: "cli", publishedDoc: "cli", HIDDEN_START: "auto: publishedOf moves a trip published without dates to it", EXPENSE_CATEGORIES: "cli", CATEGORY: "cli",
-  sanitizeExpense: "cli", expenseTotals: "cli", expensesByCategory: "cli", onDay: "cli", catList: "cli", catName: "cli", carryCats: "cli", isCatId: "cli",
+  sanitizeExpense: "cli", expenseTotals: "cli", expensesByCategory: "cli", onDay: "cli", catList: "cli", catName: "cli", catsSaved: "cli", CAT_ICONS: "cli", isCatImage: "cli", isCatIcon: "auto: settings.js checks a saved icon; cli/ checks with CAT_ICONS and isCatImage", CAT_IMAGE_MAX: "auto: isCatImage uses it", catIconOf: "app: finds an icon to draw; a chat reads list_categories and get_trip", carryCats: "cli", isCatId: "cli",
   CATEGORIES: "cli", IMPORTANCE: "cli", newId: "cli", isDay: "cli", sanitizeTrip: "cli", sanitizePlace: "cli", sanitizeDoc: "cli", stamp: "cli",
   tripDays: "cli", dayIndex: "cli", tripStatus: "cli", sortTrips: "cli", slotOf: "cli", timeOn: "cli", stayPart: "cli", isStay: "auto: sanitizePlace, timeOn and stayPart use it", distanceKm: "cli", board: "cli", filterPlaces: "auto: board uses it for get_board's only, categories and rating", STAR_FILTERS: "cli", areas: "auto: board uses it for sort area", backupOf: "cli",
   mergeBackup: "cli", COVER_ART: "cli", dayPlan: "cli", awayStay: "cli", leg: "cli", nextOf: "cli", KNOWN: "auto: test/coverage.test.js checks fields against it",
