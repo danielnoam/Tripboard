@@ -340,6 +340,30 @@ const env = { TRIPBOARD_TOKEN: "tok", TRIPBOARD_REPO: "me/data" };
     assert.deepStrictEqual(g.read("categories.json").list.map((c) => c.id), core.M.CATEGORIES.map((c) => c[0]));
   });
 
+  await test("category icons: one of the app's, an image, or back to its own; trips carry them", async () => {
+    const g = fakeGitHub();
+    globalThis.fetch = g.fetch;
+    const lines = [];
+    const out = (x) => lines.push(x);
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    await cli.main(["add-category", "Onsen", "--icon", "waves"], env, out);
+    let c = g.read("categories.json").list.find((x) => x.name === "Onsen");
+    assert.strictEqual(c.icon, "waves");
+    await assert.rejects(cli.main(["edit-category", "Onsen", "--icon", "rocket"], env, out), /one of/);
+    await assert.rejects(cli.main(["edit-category", "Onsen", "--path", at("big.png", Buffer.concat([PNG, Buffer.alloc(13000)]))], env, out), /11 KB/);
+    await cli.main(["edit-category", "Onsen", "--path", at("onsen.png", PNG)], env, out);
+    c = g.read("categories.json").list.find((x) => x.name === "Onsen");
+    assert.strictEqual(c.icon, "data:image/png;base64," + PNG.toString("base64"));
+    await cli.main(["edit-category", "food", "--icon", "coffee"], env, out);
+    assert.deepStrictEqual(g.read("categories.json").list.find((x) => x.id === "food"), { id: "food", icon: "coffee" });
+    await cli.main(["new-trip", "--name", "Hakone"], env, out);
+    await cli.main(["add-place", "Hakone", "--name", "Tenzan", "--category", c.id], env, out);
+    assert.deepStrictEqual(bundle(g).trip.catIcons, { [c.id]: c.icon });
+    lines.length = 0;
+    await cli.main(["edit-category", "Onsen", "--icon", "none"], env, out);
+    assert.strictEqual(g.read("categories.json").list.find((x) => x.name === "Onsen").icon, undefined);
+  });
+
   await test("journeys: an overnight flight lands the next day, a train on from where it lands, back to a place", async () => {
     const g = fakeGitHub();
     globalThis.fetch = g.fetch;

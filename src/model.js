@@ -45,9 +45,17 @@
   ];
   const CATEGORY = new Map(CATEGORIES);
   const isCatId = (s) => typeof s === "string" && /^[\w-]{1,40}$/.test(s);
-  // Your categories (Settings), as [[id, name]]: the defaults until you
-  // change them. A default you haven't renamed keeps its translated name;
-  // "other" is always there, last unless you moved it.
+  // A category's own icon: one of these (src/icons.js draws them), or a
+  // small image you uploaded (the app makes it 64 px), as a data: URL.
+  const CAT_ICONS = ["camera", "utensils", "coffee", "wine", "beer", "trees", "mountain", "waves", "palm", "sun", "landmark", "castle", "church", "music", "ticket", "sparkles",
+    "bag", "shirt", "gift", "heart", "star", "bed", "train", "plane", "bus", "car", "bike", "ship", "pin", "map", "flag", "tag"];
+  const CAT_IMAGE_MAX = 16000;
+  const isCatImage = (v) => typeof v === "string" && v.length <= CAT_IMAGE_MAX && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(v);
+  const isCatIcon = (v) => CAT_ICONS.includes(v) || isCatImage(v);
+  // Your categories (Settings), as [[id, name, icon?]]: the defaults until
+  // you change them. A default you haven't renamed keeps its translated
+  // name; "other" is always there, last unless you moved it. The icon is
+  // there only when you picked one.
   function catList(custom) {
     if (!Array.isArray(custom) || !custom.length) return CATEGORIES.slice();
     const seen = new Set();
@@ -57,28 +65,35 @@
       const name = text(c.name).slice(0, 40) || CATEGORY.get(c.id);
       if (!name) continue;
       seen.add(c.id);
-      out.push([c.id, name]);
+      out.push(isCatIcon(c.icon) ? [c.id, name, c.icon] : [c.id, name]);
     }
     if (!seen.has("other")) out.push(["other", CATEGORY.get("other")]);
     return out;
   }
+  // As settings and categories.json keep them: a default's name only when you renamed it.
+  const catsSaved = (l) => l.map(([id, name, icon]) => ({ id, ...(CATEGORY.get(id) === name ? {} : { name }), ...(icon ? { icon } : {}) }));
+  // A category's icon you picked: yours, then the one the trip carries.
+  const catIconOf = (cats, trip, id) => ((cats.find(([x]) => x === id) || [])[2]) || (trip && trip.catIcons && trip.catIcons[id]) || null;
   // A category's name: yours, then the one the trip carries, then Other.
   const catName = (cats, trip, id) => (cats.find(([x]) => x === id) || [])[1] || (trip && trip.cats && trip.cats[id]) || CATEGORY.get(id) || CATEGORY.get("other");
   // Each trip carries the names of the categories its places use that
-  // aren't the untouched defaults. Returns the doc, with only the trips
-  // whose names changed copied.
+  // aren't the untouched defaults, and the icons you picked for them.
+  // Returns the doc, with only the trips whose names or icons changed copied.
   function carryCats(doc, cats) {
     const trips = doc.trips.map((t) => {
       const used = new Set(doc.places.filter((p) => p.trip === t.id).map((p) => p.category));
-      const want = {};
+      const want = {}, icons = {};
       for (const id of [...used].sort()) {
         const mine = cats.find(([x]) => x === id);
         const name = mine ? mine[1] : t.cats && t.cats[id];
         if (name && name !== CATEGORY.get(id)) want[id] = name;
+        const icon = mine ? mine[2] : t.catIcons && t.catIcons[id];
+        if (icon) icons[id] = icon;
       }
-      if (JSON.stringify(want) === JSON.stringify(t.cats || {})) return t;
+      if (JSON.stringify(want) === JSON.stringify(t.cats || {}) && JSON.stringify(icons) === JSON.stringify(t.catIcons || {})) return t;
       const next = { ...t };
       if (Object.keys(want).length) next.cats = want; else delete next.cats;
+      if (Object.keys(icons).length) next.catIcons = icons; else delete next.catIcons;
       return next;
     });
     return trips.some((t, i) => t !== doc.trips[i]) ? { ...doc, trips } : doc;
@@ -109,7 +124,7 @@
   const MAX_FILE_MB = 25;
   const MAX_NOTE = 50000;
   const MAX_ORDER = 999;
-  const KNOWN_TRIP = new Set(["id", "name", "start", "end", "destinations", "destInfo", "cover", "art", "owner", "members", "share", "cats", "by", "createdAt", "updatedAt"]);
+  const KNOWN_TRIP = new Set(["id", "name", "start", "end", "destinations", "destInfo", "cover", "art", "owner", "members", "share", "cats", "catIcons", "by", "createdAt", "updatedAt"]);
   const KNOWN_PLACE = new Set(["id", "trip", "name", "category", "importance", "day", "endDay", "time", "endTime", "note",
     "lat", "lng", "address", "placeId", "geoAt", "visited", "check", "dest", "rating", "order", "by", "createdAt", "updatedAt",
     "kind", "mode", "toName", "toLat", "toLng", "toAddress", "toPlaceId", "toGeoAt", "arriveDay", "arriveTime", "number"]);
@@ -189,6 +204,9 @@
     const cats = {};
     if (t.cats && typeof t.cats === "object") for (const [id, name] of Object.entries(t.cats)) if (isCatId(id) && text(name)) cats[id] = text(name).slice(0, 40);
     if (Object.keys(cats).length) out.cats = cats;
+    const icons = {};
+    if (t.catIcons && typeof t.catIcons === "object") for (const [id, v] of Object.entries(t.catIcons)) if (isCatId(id) && isCatIcon(v)) icons[id] = v;
+    if (Object.keys(icons).length) out.catIcons = icons;
     return keepUnknown(t, out, KNOWN_TRIP);
   }
 
@@ -273,6 +291,7 @@
     }
     if (Object.keys(info).length) t.destInfo = info;
     if (trip.cats) t.cats = { ...trip.cats };
+    if (trip.catIcons) t.catIcons = { ...trip.catIcons };
     if (trip.art) t.art = trip.art;
     if (trip.cover) { t.cover = true; t.coverAt = at; }
     ownTrip(t, me);
@@ -307,7 +326,7 @@
   // until it's listed here. opts.dates false: the days move to start on
   // HIDDEN_START, so the plan shows Day 1, Day 2… and no real dates.
   const HIDDEN_START = "2001-01-01";
-  const TRIP_PUBLIC = ["id", "name", "start", "end", "destinations", "destInfo", "art", "cats", "createdAt", "updatedAt"];
+  const TRIP_PUBLIC = ["id", "name", "start", "end", "destinations", "destInfo", "art", "cats", "catIcons", "createdAt", "updatedAt"];
   const PLACE_PUBLIC = ["id", "trip", "name", "category", "importance", "note", "dest", "kind", "mode", "number", "createdAt", "updatedAt",
     ...PLACE_WHERE, ...PLACE_WHEN];
   const FILE_PUBLIC = ["id", "trip", "place", "name", "kind", "url", "text", "note", "type", "size", "createdAt", "updatedAt"];
@@ -887,7 +906,7 @@
 
   const api = {
     sanitizeFile, MAX_FILE_MB, MAX_NOTE, hasBytes, linkUrl, linkHost, ROLES, SECTIONS, access, can, join, renamePerson, ownTrip, duplicateTrip, publishedOf, publishedDoc, HIDDEN_START, EXPENSE_CATEGORIES, EXPENSE_CATEGORY, CURRENCIES, sanitizeExpense, expenseTotals, expensesByCategory, expenseDays,
-    placeDays, onDay, addDays, MODES, MODE, isJourney, landsOn, endOf, arrivals, connection, nextLeg, daySpan, catList, catName, carryCats, isCatId, CATEGORIES, CATEGORY, IMPORTANCE, IMPORTANCE_LABEL, RATINGS, STAR_FILTERS, filterPlaces, COVER_ART, SLOTS, newId, isDay, isTime,
+    placeDays, onDay, addDays, MODES, MODE, isJourney, landsOn, endOf, arrivals, connection, nextLeg, daySpan, catList, catName, catsSaved, catIconOf, CAT_ICONS, CAT_IMAGE_MAX, isCatIcon, isCatImage, carryCats, isCatId, CATEGORIES, CATEGORY, IMPORTANCE, IMPORTANCE_LABEL, RATINGS, STAR_FILTERS, filterPlaces, COVER_ART, SLOTS, newId, isDay, isTime,
     sanitizeTrip, sanitizePlace, sanitizeDoc, stamp, tripDays, dayIndex, tripStatus, sortTrips, daysUntil,
     slotOf, isStay, timeOn, stayPart, distanceKm, board, areas, REACH_KM, destsOf, hasDestDates, destOf, dayDest, awayStay, setDest, datesFromStays, backupOf, mergeBackup, staleGoogle, staleGoogleTo, dayRoute, dayPlan, leg, nextOf, GOOGLE_DAYS, swipeStep,
     // Every field each record can hold, for cli/coverage.js's drift check.

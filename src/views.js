@@ -5,6 +5,8 @@
   const M = window.Tripboard.model;
   const icon = window.Tripboard.icon;
   const catIcon = window.Tripboard.catIcon;
+  // A category's mark, with the icon you picked: in your list, else the one its trip carries.
+  const catMark = (id, tripId, cls) => window.Tripboard.catMark(id, tripId, cls);
   const $ = (id) => document.getElementById(id);
 
   // el("div.card", { onclick, text, attrs }, children…)
@@ -133,6 +135,7 @@
   let lastSaved = "{}", version = 0;
   // Your place categories (Settings → Categories).
   const cats = () => M.catList((SET.get().categories || {}).list);
+  window.Tripboard.catLook = (id, tripId) => M.catIconOf(cats(), tripId ? findTrip(tripId) : null, id);
   function save() {
     version++;
     doc = M.stamp(JSON.parse(lastSaved), M.carryCats(M.sanitizeDoc(doc), cats()), undefined, SET.get().me.id);
@@ -457,11 +460,11 @@
     }
     const o = sel.selectedOptions[0];
     btn.setAttribute("aria-label", (sel.labels[0] ? sel.labels[0].textContent + ": " : "") + (o ? o.text : ""));
-    btn.replaceChildren(o && o.value ? icon(catIcon(o.value)) : icon("search"), el("span", { text: o ? o.text : "" }), icon("chevron"));
+    btn.replaceChildren(o && o.value ? catMark(o.value, placeTrip && placeTrip.id) : icon("search"), el("span", { text: o ? o.text : "" }), icon("chevron"));
   }
   function openCatPick(sel, btn, keyboard) {
     const c = btn.getBoundingClientRect();
-    openQuick(btn, sel.labels[0] ? sel.labels[0].textContent : "", [...sel.options].map((o) => [o.value ? catIcon(o.value) : "search", o.text,
+    openQuick(btn, sel.labels[0] ? sel.labels[0].textContent : "", [...sel.options].map((o) => [o.value ? catMark(o.value, placeTrip && placeTrip.id) : "search", o.text,
       () => { sel.value = o.value; sel.dispatchEvent(new Event("change")); btn.focus(); }]), i18n.dir === "rtl" ? c.right : c.left, c.bottom + 4, keyboard);
     [...qBox.children][sel.selectedIndex].classList.add("on");
   }
@@ -1100,7 +1103,7 @@
               onclick: () => { p.visited = !p.visited; p.updatedAt = new Date().toISOString(); save(); } }, icon("check")),
             el("button.card-body", { type: "button", onclick: (e) => openPlace(p, trip, null, e.currentTarget) },
               ...(journey ? journeyParts(p) : [
-                el("span.card-name", {}, icon(catIcon(p.category), "cat"), p.name, ratingBadge(p)),
+                el("span.card-name", {}, catMark(p.category, p.trip, "cat"), p.name, ratingBadge(p)),
                 el("span.card-meta", {}, ...metaParts(p, meta))]),
               p.note ? el("span.card-note", { text: p.note }) : null)),
           isNext ? el("div.next-row", {},
@@ -1867,7 +1870,7 @@
             onclick: () => { p.visited = !p.visited; p.updatedAt = new Date().toISOString(); save(); } }, icon("check")),
         el("button.card-body", { type: "button", onclick: (e) => (picked ? pick(p.id) : openPlace(p, trip, null, e.currentTarget)) },
           ...(journey ? journeyParts(p) : [
-            el("span.card-name", {}, icon(catIcon(p.category), "cat"), el("span.card-title", { text: p.name }), ratingBadge(p)),
+            el("span.card-name", {}, catMark(p.category, p.trip, "cat"), el("span.card-title", { text: p.name }), ratingBadge(p)),
             el("span.card-meta", {}, ...metaParts(p, meta),
               nFiles ? el("span.clip", { title: i18n.tn(nFiles, "1 attachment", "{n} attachments"), "aria-label": i18n.tn(nFiles, "1 attachment", "{n} attachments") }, icon("paperclip"), String(nFiles)) : null)]),
           p.note ? el("span.card-note", { text: p.note }) : null,
@@ -2512,7 +2515,7 @@
   }
   // The header's icon: the place's category, or the journey's mode.
   function paintBadge() {
-    $("placeBadge").replaceChildren(icon(journey ? MODE_ICON[mode] : catIcon($("categorySelect").value)));
+    $("placeBadge").replaceChildren(journey ? icon(MODE_ICON[mode]) : catMark($("categorySelect").value, placeTrip && placeTrip.id));
     paintCatPick($("categorySelect"));
   }
   // A journey's header: where it leaves from and where it goes.
@@ -3135,7 +3138,7 @@
     const row = (p) => {
       const links = (pdoc.files || []).filter((f) => f.place === p.id && f.kind === "link");
       return el("li.pub-place", {}, el("details", {},
-        el("summary", {}, icon(M.isJourney(p) ? "route" : catIcon(p.category)), el("span.grow", { text: M.isJourney(p) ? p.name + " → " + (p.toName || "") : p.name }), p.time ? el("span.dim", { text: p.time }) : null),
+        el("summary", {}, M.isJourney(p) ? icon("route") : catMark(p.category, p.trip), el("span.grow", { text: M.isJourney(p) ? p.name + " → " + (p.toName || "") : p.name }), p.time ? el("span.dim", { text: p.time }) : null),
         p.note ? el("p.pub-note", { text: p.note }) : null,
         links.length ? el("p", {}, links.map((f, i) => [i ? " · " : null, el("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.name })])) : null,
         p.lat != null ? openIn(p) : null));
@@ -3220,7 +3223,7 @@
     const imp = n("importance");
     return {
       cat: { title: i18n.t("Categories"), ico: "tag", key: "mapCats", many: (k) => i18n.tn(k, "1 category", "{n} categories"),
-        items: tripCats(trip).map((c) => ({ ...c, mark: () => icon(catIcon(c.id)) })) },
+        items: tripCats(trip).map((c) => ({ ...c, mark: () => catMark(c.id, trip.id) })) },
       imp: { title: i18n.t("Importance"), ico: "flag", key: "only", many: (k) => i18n.tn(k, "1 level", "{n} levels"),
         items: M.IMPORTANCE.map(([id, name]) => ({ id, name, n: imp.get(id) || 0, mark: () => impFlag(id) })) },
       stars: { title: i18n.t("Rating"), ico: "star", key: "stars", one: true,
@@ -4132,15 +4135,75 @@
   // ---------- Categories ----------
   // One list for all your trips, synced (categories.json). Removing one
   // moves its places in your trips to Other; Undo brings both back.
+  // Settings › Categories: a category's icon, one of M.CAT_ICONS or an image
+  // you upload, made 64 px square so it stays a few KB in sync and sharing.
+  let iconBox = null;
+  function closeIconPick(refocus) {
+    if (!iconBox) return;
+    const from = iconBox.from;
+    iconBox.remove();
+    iconBox = null;
+    if (refocus && from) from.focus();
+  }
+  document.addEventListener("pointerdown", (e) => { if (iconBox && !iconBox.contains(e.target) && !iconBox.from.contains(e.target)) closeIconPick(); }, true);
+  document.addEventListener("keydown", (e) => { if (iconBox && e.key === "Escape") { e.preventDefault(); closeIconPick(true); } });
+  window.addEventListener("hashchange", () => closeIconPick());
+  window.addEventListener("resize", () => closeIconPick());
+  function shrinkImage(file) {
+    return new Promise((ok, fail) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const S = 64, c = document.createElement("canvas");
+        c.width = c.height = S;
+        const side = Math.min(img.naturalWidth, img.naturalHeight);
+        c.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, S, S);
+        const tries = [c.toDataURL("image/png"), c.toDataURL("image/webp", 0.85), c.toDataURL("image/jpeg", 0.8)];
+        const fit = tries.find((d) => M.isCatImage(d));
+        if (fit) ok(fit); else fail(new Error("too big"));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("not an image")); };
+      img.src = url;
+    });
+  }
+  function openIconPick(id, from, setIcon) {
+    const was = iconBox && iconBox.from === from;
+    closeIconPick();
+    if (was) return;
+    const cur = (cats().find(([x]) => x === id) || [])[2] || null;
+    const shown = cur || catIcon(id);
+    const pick = (v) => { closeIconPick(); setIcon(v); from.focus(); };
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", hidden: true });
+    file.addEventListener("change", async () => {
+      const f = file.files[0];
+      if (!f) return;
+      try { pick(await shrinkImage(f)); } catch (e) { closeIconPick(); toast(i18n.t("That image couldn't be used. Try a PNG or JPEG.")); }
+    });
+    iconBox = el("div.quick-menu.icon-pick", { role: "dialog", "aria-label": i18n.t("Pick an icon") },
+      el("div.icon-grid", { role: "radiogroup", "aria-label": i18n.t("Icons") }, M.CAT_ICONS.map((n) => el("button" + (n === shown ? ".on" : ""), { type: "button", role: "radio", "aria-checked": String(n === shown), "aria-label": n, onclick: () => pick(n) }, icon(n)))),
+      el("hr"),
+      el("button", { type: "button", onclick: () => file.click() }, icon("upload"), el("span", { text: i18n.t("Upload an image") })),
+      cur ? el("button", { type: "button", onclick: () => pick(null) }, icon(catIcon(id)), el("span", { text: i18n.t("Back to its own icon") })) : null,
+      file);
+    iconBox.from = from;
+    document.body.append(iconBox);
+    const c = from.getBoundingClientRect(), r = iconBox.getBoundingClientRect(), M8 = 8;
+    const left = i18n.dir === "rtl" ? c.right - r.width : c.left;
+    const top = c.bottom + 4 + r.height + M8 > innerHeight ? c.top - 4 - r.height : c.bottom + 4;
+    iconBox.style.left = Math.max(M8, Math.min(innerWidth - r.width - M8, left)) + "px";
+    iconBox.style.top = Math.max(M8, top) + "px";
+    (iconBox.querySelector(".icon-grid .on") || iconBox.querySelector("button")).focus({ preventScroll: true });
+  }
   function renderCategories(main) {
     $("title").textContent = i18n.t("Categories");
     const list = cats();
-    const asSaved = (l) => l.map(([id, name]) => (M.CATEGORY.get(id) === name ? { id } : { id, name }));
+    const asSaved = M.catsSaved;
     const setList = (l) => { SET.setCategories(asSaved(l)); save(); };
     const count = (id) => doc.places.filter((p) => p.category === id).length;
     const rows = list.map(([id, name], i) => {
       const input = el("input", { value: name, maxlength: "40", "aria-label": i18n.t("Name of {name}", { name }), autocomplete: "off",
-        onchange: (e) => { const v = e.target.value.trim(); if (!v) { e.target.value = name; return; } const l = cats(); l[i] = [id, v]; setList(l); } });
+        onchange: (e) => { const v = e.target.value.trim(); if (!v) { e.target.value = name; return; } const l = cats(); l[i] = [id, v, ...l[i].slice(2)]; setList(l); } });
       const move = (d) => { const l = cats(); [l[i], l[i + d]] = [l[i + d], l[i]]; setList(l); };
       const remove = el("button.btn.quiet", { type: "button" });
       armConfirm(remove, i18n.t("Remove"), () => {
@@ -4150,8 +4213,10 @@
           SET.setCategories(asSaved(before.filter(([x]) => x !== id)));
         }, () => SET.setCategories(asSaved(before)));
       });
+      const ib = el("button.cat-icon", { type: "button", "aria-label": i18n.t("Icon for {name}", { name }), "aria-haspopup": "dialog",
+        onclick: (e) => openIconPick(id, e.currentTarget, (v) => { const l = cats(), at = l.findIndex(([x]) => x === id); if (at < 0) return; l[at] = v ? [id, l[at][1], v] : [id, l[at][1]]; setList(l); }) }, catMark(id));
       return el("li", {},
-        el("span.cat-name", {}, input, el("span.dim", { text: i18n.tn(count(id), "1 place", "{n} places") })),
+        el("span.cat-name", {}, el("span.cat-row", {}, ib, input), el("span.dim", { text: i18n.tn(count(id), "1 place", "{n} places") })),
         el("span.cat-btns", {},
           el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} up", { name }), disabled: i === 0, onclick: () => move(-1) }, icon("arrowUp")),
           el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} down", { name }), disabled: i === list.length - 1, onclick: () => move(1) }, icon("arrowDown")),
@@ -4178,7 +4243,7 @@
         SET.setCategories(M.CATEGORIES.map(([id]) => ({ id })));
       }, () => SET.setCategories(asSaved(before)));
     });
-    main.append(el("p.dim.hint.page-hint", { text: i18n.t("One list for all your trips. It syncs to your devices, and a trip you share shows your categories' names to the others.") }),
+    main.append(el("p.dim.hint.page-hint", { text: i18n.t("One list for all your trips. It syncs to your devices, and a trip you share or publish shows your categories' names and icons to the others.") }),
       el("section.panel", {}, el("ul.cat-list", {}, rows)),
       el("section.panel", {}, el("label.field", {}, i18n.t("New category"), add), el("div.loc-actions", {}, el("button.btn", { type: "button", text: i18n.t("Add"), onclick: addIt }))),
       el("div.loc-actions", {}, reset));
@@ -4712,7 +4777,7 @@
     closeQuick();
     qFrom = from;
     qBox = el("div.quick-menu", { role: "menu", "aria-label": label }, items.map(([ico, text, go, danger]) =>
-      el("button" + (danger ? ".danger" : ""), { type: "button", role: "menuitem", onclick: () => { closeQuick(); go(); } }, icon(ico), el("span", { text }))));
+      el("button" + (danger ? ".danger" : ""), { type: "button", role: "menuitem", onclick: () => { closeQuick(); go(); } }, typeof ico === "string" ? icon(ico) : ico, el("span", { text }))));
     // Inside an open dialog, so it sits above it (a modal is on the top layer).
     (from.closest("dialog[open]") || document.body).append(qBox);
     const r = qBox.getBoundingClientRect(), M8 = 8, vw = innerWidth, vh = innerHeight;

@@ -69,6 +69,12 @@ const bytesArgs = [
   ["text", { type: "string", description: "Or the file's text, for a text file." }, { cli: false }],
 ];
 const people = { type: "string", description: "A person's id or name on the trip." };
+// A category's icon: one of the app's, "none" for its own again, or a small image (path or content).
+const catIconArgs = [
+  ["icon", { type: "string", description: "One of the app's icons: " + M.CAT_ICONS.join(", ") + ". Or \"none\" to go back to the category's own icon." }],
+  ["path", { type: "string", description: "Or an image file for its icon: PNG, JPEG or WebP, square, up to 11 KB (64 px is what the app makes)." }, { mcp: false }],
+  ["content", { type: "string", description: "Or the icon image's bytes, base64: PNG, JPEG or WebP, square, up to 11 KB (64 px is what the app makes)." }, { cli: false }],
+];
 const MAX_STEPS = 100;
 const filesOk = (env) => env.TRIPBOARD_MCP_FILES === "1";
 const FILES_OFF = "File contents stay out of the chat unless the person turns them on: TRIPBOARD_MCP_FILES=1 in this server's env.";
@@ -355,11 +361,11 @@ const TOOLS = [
     description: "Take someone off a shared trip (owner only). The sharing server ends their access at the next sync. Ask the person first." },
 
   // ---------- Categories ----------
-  { tool: "add_category", cmd: "add-category", kind: "write", op: "addCategory", args: [["name", { type: "string" }, { req: true, pos: 0 }]],
-    description: "Add a place category to your list (before Other). It syncs to your devices." },
-  { tool: "update_category", cmd: "edit-category", kind: "write", op: "updateCategory",
-    args: [["category", { type: "string", description: "Its id or name." }, { req: true, pos: 0 }], ["name", { type: "string" }], ["position", { type: "number", description: "Its place in the list, from 1." }]],
-    description: "Rename a category or move it in the list." },
+  { tool: "add_category", cmd: "add-category", kind: "write", op: "addCategory", input: "bytes", args: [["name", { type: "string" }, { req: true, pos: 0 }], ...catIconArgs],
+    description: "Add a place category to your list (before Other), optionally with its own icon. It syncs to your devices." },
+  { tool: "update_category", cmd: "edit-category", kind: "write", op: "updateCategory", input: "bytes",
+    args: [["category", { type: "string", description: "Its id or name." }, { req: true, pos: 0 }], ["name", { type: "string" }], ["position", { type: "number", description: "Its place in the list, from 1." }], ...catIconArgs],
+    description: "Rename a category, move it in the list or change its icon. Its icon shows on cards, map pins and menus, and goes with trips you share or publish." },
   { tool: "delete_category", cmd: "delete-category", kind: "write", op: "deleteCategory", args: [["category", { type: "string", description: "Its id or name." }, { req: true, pos: 0 }]],
     description: "Remove a category; its places in every trip move to Other. Ask the person first." },
   { tool: "reset_categories", cmd: "reset-categories", kind: "write", op: "resetCategories", args: [],
