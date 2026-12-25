@@ -139,6 +139,7 @@ Keel.i18n.strings("he", {
   "Outdoor": "שטח",
   "No connection. It syncs when you're back online.": "אין חיבור. הסנכרון יקרה כשהחיבור יחזור.",
   "GitHub refused the token. Check it can read and write the repo's contents.": "GitHub דחה את הטוקן. יש לוודא שיש לו הרשאת קריאה וכתיבה לתוכן המאגר.",
+  "A newer Tripboard saved these trips. Update this one to sync again.": "הטיולים נשמרו בגרסה חדשה יותר של Tripboard. יש לעדכן את הגרסה כאן כדי להמשיך בסנכרון.",
   "GitHub asks to wait a little. It tries again soon.": "GitHub מבקש להמתין מעט. ניסיון נוסף יתבצע בקרוב.",
   "The repo is empty. On GitHub, add a README to it, then sync again.": "המאגר ריק. יש להוסיף לו README ב-GitHub ואז לסנכרן שוב.",
   "GitHub can't find that repo with this token.": "GitHub לא מוצא את המאגר הזה עם הטוקן הזה.",

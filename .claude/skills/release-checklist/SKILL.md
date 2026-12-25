@@ -15,8 +15,8 @@ version, the change notes and the notes files in step with it.
 - A merge releases only if it bumps the version. By default a PR doesn't;
   Daniel asks for a release, or a single fix that should reach phones
   now does it in the same PR.
-- To bump: `node tools/release.js x.y.z` (feature: minor, fix: patch,
-  always above the latest `app-v*` release). It changes `APP_VERSION` in
+- To bump: `node tools/cut-release.js minor|patch` (feature: minor, fix:
+  patch; it picks the next free number and runs `tools/release.js`). It changes `APP_VERSION` in
   `src/app.js`, every `?v=` in `index.html` and `CACHE` in `sw.js`, and
   folds every `changes/*.md` into a dated CHANGELOG.md entry, deleting
   the notes.

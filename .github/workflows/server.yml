@@ -13,7 +13,7 @@ on:
   push:
     branches: [main]
     paths: ["server/**", "cli/**", "src/model.js", "src/merge.js", "src/listimport.js", "src/places.js", "src/weather.js",
-      "src/keel/github.js", ".github/workflows/server.yml"]
+      "src/keel/github.js", "src/keel/syncguard.js", ".github/workflows/server.yml"]
   workflow_dispatch:
 
 permissions:

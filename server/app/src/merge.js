@@ -15,6 +15,8 @@
 // added stays. A record deleted on one side goes, unless the other side
 // changed it after the deletion.
 (function () {
+  // Raised only by a change an older release can't sync with safely: it then
+  // stops and says to update (keel's syncguard.js), and so do the CLI and MCP.
   const FORMAT = 1;
 
   function bundleOf(doc, tripId) {
@@ -120,6 +122,22 @@
     return { format: FORMAT, trip: mergeRecord(b && b.trip, mine.trip, theirs.trip), places, expenses, files, deleted: gone };
   }
 
+  // `base` without the records this device lost: gone here with no tombstone
+  // (every deletion leaves one), still on the other side, and too many to be
+  // a slip. The merge then takes them as new and brings them back, instead of
+  // deleting them everywhere. Files are left out: one made this-device-only
+  // leaves its bundle without a tombstone.
+  function withoutLost(base, mine, theirs) {
+    const guard = window.Keel && window.Keel.syncguard;
+    if (!guard || !base || !mine || !theirs || [base, mine, theirs].some((b) => b.trip.deletedAt)) return base;
+    const ids = (b) => (b.places || []).concat(b.expenses || []).map((r) => r.id);
+    const all = ids(base), dead = mine.deleted || {};
+    const lost = new Set(guard.missing({ base: all, here: ids(mine), there: ids(theirs) }).filter((id) => !dead[id]));
+    if (!guard.tooMany(lost.size, all.length)) return base;
+    const left = (list) => (list || []).filter((r) => !lost.has(r.id));
+    return { ...base, places: left(base.places), expenses: left(base.expenses) };
+  }
+
   // The trips a doc has, alive or deleted (so a deletion is sent too).
   const tripIds = (doc) => [...new Set(doc.trips.map((t) => t.id).concat(
     Object.entries(doc.deleted || {}).filter(([id, t]) => t.trip === id).map(([id]) => id)))];
@@ -145,7 +163,7 @@
     return out;
   }
 
-  const api = { FORMAT, bundleOf, applyBundle, mergeRecord, mergeBundles, tripIds, arrivals };
+  const api = { FORMAT, bundleOf, applyBundle, mergeRecord, mergeBundles, withoutLost, tripIds, arrivals };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { window.Tripboard = window.Tripboard || {}; window.Tripboard.merge = api; }
 })();

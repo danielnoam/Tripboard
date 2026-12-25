@@ -3302,12 +3302,10 @@
     paint();
     document.body.append(box);
     filterBox = box;
-    const c = from.getBoundingClientRect(), r = box.getBoundingClientRect(), M8 = 8;
-    const left = i18n.dir === "rtl" ? c.right - r.width : c.left;
-    box.style.left = Math.max(M8, Math.min(innerWidth - r.width - M8, left)) + "px";
-    box.style.top = Math.min(c.bottom + 4, innerHeight - r.height - M8) + "px";
+    const c = from.getBoundingClientRect();
+    window.Keel.place.menu(box, c);
     box.dataset.y = String(scrollTop());
-    if (!lessMotion() && box.animate) box.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 120, easing: "ease-out" });
+    motion.dropIn(box, c);
     box.querySelector("button").focus({ preventScroll: true });
   }
   document.addEventListener("pointerdown", (e) => { if (filterBox && !filterBox.contains(e.target) && !e.target.closest(".filter-pick")) closeFilterMenu(); }, true);
@@ -4188,11 +4186,9 @@
       file);
     iconBox.from = from;
     document.body.append(iconBox);
-    const c = from.getBoundingClientRect(), r = iconBox.getBoundingClientRect(), M8 = 8;
-    const left = i18n.dir === "rtl" ? c.right - r.width : c.left;
-    const top = c.bottom + 4 + r.height + M8 > innerHeight ? c.top - 4 - r.height : c.bottom + 4;
-    iconBox.style.left = Math.max(M8, Math.min(innerWidth - r.width - M8, left)) + "px";
-    iconBox.style.top = Math.max(M8, top) + "px";
+    const c = from.getBoundingClientRect();
+    window.Keel.place.menu(iconBox, c);
+    motion.dropIn(iconBox, c);
     (iconBox.querySelector(".icon-grid .on") || iconBox.querySelector("button")).focus({ preventScroll: true });
   }
   function renderCategories(main) {
@@ -4780,13 +4776,8 @@
       el("button" + (danger ? ".danger" : ""), { type: "button", role: "menuitem", onclick: () => { closeQuick(); go(); } }, typeof ico === "string" ? icon(ico) : ico, el("span", { text }))));
     // Inside an open dialog, so it sits above it (a modal is on the top layer).
     (from.closest("dialog[open]") || document.body).append(qBox);
-    const r = qBox.getBoundingClientRect(), M8 = 8, vw = innerWidth, vh = innerHeight;
-    if (keyboard) { const c = from.getBoundingClientRect(); x = i18n.dir === "rtl" ? c.right : c.left; y = c.bottom; }
-    const left = i18n.dir === "rtl" ? x - r.width : x;
-    const top = y + r.height + M8 > vh ? y - r.height : y;
-    qBox.style.left = Math.max(M8, Math.min(vw - r.width - M8, left)) + "px";
-    qBox.style.top = Math.max(M8, Math.min(vh - r.height - M8, top)) + "px";
-    if (!lessMotion() && qBox.animate) qBox.animate([{ opacity: 0, transform: "scale(0.92)" }, { opacity: 1, transform: "none" }], { duration: 120, easing: "ease-out" });
+    window.Keel.place.menu(qBox, keyboard ? from.getBoundingClientRect() : { x, y });
+    motion.dropIn(qBox, keyboard ? from.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y });
     if (keyboard) qBox.querySelector("button").focus();
     return true;
   }
@@ -5034,6 +5025,7 @@
   }
   function start(ctx) {
     ({ doc, store, motion, save: saveDoc } = ctx);
+    window.Keel.place.sideRows(".seg, .filters, .map-days, .art-row");
     pressBounce();
     quickMenus();
     placePicking();
