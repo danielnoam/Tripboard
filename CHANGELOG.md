@@ -4,6 +4,25 @@ Every release of Tripboard, newest first, in words a person using it would
 use. Written only by `node tools/release.js x.y.z`, from the notes in
 `changes/`.
 
+## [0.9.0] - 2026-12-25
+
+### Added
+- Give a category its own icon in Settings › Categories: choose one of 32, or upload an image. It shows on cards, map pins, the menus and the place panel, and goes with trips you share or publish.
+- The CLI and MCP can set a category's icon too (add/update_category, `icon` or an image).
+- On a computer, the mouse wheel and dragging move sideways rows, such as the map's days.
+
+### Changed
+- Importance shows as a flag in its colour (solid for Must see, half for Want to, outline for Maybe) in the place's Importance switch, Paste a list and the Importance filter.
+- Picking a category in a place (and in Paste a list) opens a menu with each category's icon.
+- The Rating filter shows stars, and Time and Destination have icons. On a wide screen the Categories, Importance and Rating chips have icons too.
+- Sync uses less data: when nothing changed on GitHub, it no longer downloads the list of every file in your sync repo.
+
+### Fixed
+- If a device loses many of a trip's places, sync brings them back instead of deleting them everywhere.
+- A Tripboard too old for your trips says to update instead of saving over them.
+- Menus stay clear of the phone's navigation bar.
+- Test builds install over the latest release again.
+
 ## [0.8.0] - 2026-11-27
 
 ### Added
