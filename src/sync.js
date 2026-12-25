@@ -1,5 +1,6 @@
 // GitHub sync: your trips in a private repo of yours, so every device you
-// connect sees the same trips. keel's github.js makes the calls; what goes
+// connect sees the same trips. keel's github.js makes the calls and its
+// syncguard.js stops a sync with trips a newer release wrote; what goes
 // in the repo and how two copies merge are Tripboard's (src/merge.js).
 //
 // The repo holds one file per trip, trips/<id>.json (a bundle), and its
@@ -41,6 +42,7 @@
   // What a failure means, in words for Settings.
   S.explain = (e) => !e ? "" : e.kind === "offline" ? i18n.t("No connection. It syncs when you're back online.")
     : e.kind === "auth" ? i18n.t("GitHub refused the token. Check it can read and write the repo's contents.")
+    : e.kind === "tooold" ? i18n.t("A newer Tripboard saved these trips. Update this one to sync again.")
     : e.kind === "ratelimit" ? i18n.t("GitHub asks to wait a little. It tries again soon.")
     : e.empty ? i18n.t("The repo is empty. On GitHub, add a README to it, then sync again.")
     : e.status === 404 ? i18n.t("GitHub can't find that repo with this token.")
@@ -94,11 +96,16 @@
     const remoteIds = [...remote.keys()].map((p) => (/^trips\/([\w-]+)\.json$/.exec(p) || [])[1]).filter(Boolean);
     for (const id of remoteIds) {
       const path = "trips/" + id + ".json";
-      if (state.shas[path] === remote.get(path) && state.base[id]) { theirs[id] = state.base[id]; continue; }
-      const got = await gh.getJson(path);
+      const same = state.shas[path] === remote.get(path) && state.base[id];
+      const got = same ? { data: same } : await gh.getJson(path);
       if (!got) continue;
+      K.syncguard.guardFormat(got.data.format, G.FORMAT);
       theirs[id] = got.data;
-      const merged = G.mergeBundles(state.base[id], G.bundleOf(doc, id), got.data);
+      const mine = G.bundleOf(doc, id);
+      // A shared trip's hidden sections leave without tombstones.
+      const base = mine && mine.trip.share ? state.base[id] : G.withoutLost(state.base[id], mine, got.data);
+      if (same && base === same) continue;
+      const merged = G.mergeBundles(base, mine, got.data);
       doc = G.applyBundle(doc, merged);
     }
     // One id for you on all your devices: the first to sync keeps it in

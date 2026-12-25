@@ -304,6 +304,7 @@
       const r = got.data;
       if (!r.same) Object.assign(st, { role: r.role, hidden: r.hidden || [] });
       const theirs = r.same ? st.base : r.bundle;
+      window.Keel.syncguard.guardFormat(theirs.format, G.FORMAT);
       const doc = ctx.getDoc();
       const mineFull = G.bundleOf(doc, id);
       if (!mineFull) return {};
@@ -313,7 +314,7 @@
       }
       const mine = strip(mineFull, st.hidden);
       const base = strip(st.base, st.hidden);
-      const merged = st.role === "viewer" ? theirs : strip(base ? G.mergeBundles(base, mine, theirs) : first(mine, theirs), st.hidden);
+      const merged = st.role === "viewer" ? theirs : strip(base ? G.mergeBundles(G.withoutLost(base, mine, theirs), mine, theirs) : first(mine, theirs), st.hidden);
       let version = r.same ? st.version : r.version;
       if (st.role !== "viewer" && JSON.stringify(merged) !== JSON.stringify(theirs)) {
         if (ctx.version() !== startVersion) return { again: true };

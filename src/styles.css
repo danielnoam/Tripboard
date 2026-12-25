@@ -161,6 +161,7 @@ body.on-map .update { bottom: auto; top: 108px; }
 }
 .trip-card img { -webkit-user-drag: none; }
 .trip-cover { height: 120px; }
+.side-dragging { cursor: grabbing; user-select: none; }
 .quick-menu {
   position: fixed; z-index: 40; min-width: 220px; white-space: nowrap; padding: var(--space-1);
   display: grid; border: 1px solid var(--surface-2); border-radius: var(--radius); background: var(--surface); color: var(--text);

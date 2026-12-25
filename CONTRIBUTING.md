@@ -89,7 +89,8 @@ run `node tools/server-copy.js` (`test/server.test.js` fails until then).
   (`auto-merge.yml`, needs the `AUTOMERGE_TOKEN` secret), so unfinished
   work, or a new look waiting for his OK, opens as a draft.
 - A merge is a release only when it bumps the version:
-  `node tools/release.js x.y.z` changes APP_VERSION in `src/app.js`, every
+  `node tools/cut-release.js minor|patch` picks the next free number and runs
+  `node tools/release.js x.y.z`, which changes APP_VERSION in `src/app.js`, every
   `?v=` in `index.html` and `CACHE` in `sw.js`, and folds `changes/` into
   CHANGELOG.md. New feature: minor; fix: patch.
 - The web copy is GitHub Pages from `main` (`pages.yml`, after the

@@ -18,6 +18,7 @@
 //   const out = await tb.change((doc, ctx) => { ...; return result; });
 globalThis.window = globalThis.window || globalThis;
 require("../src/keel/github.js");
+const { guardFormat } = require("../src/keel/syncguard.js");
 const M = require("../src/model.js");
 const G = require("../src/merge.js");
 const LI = require("../src/listimport.js");
@@ -59,6 +60,8 @@ function open({ token, repo, branch, fetch } = {}) {
     for (const id of ids) {
       const got = await gh.getJson("trips/" + id + ".json", { ref: head.object.sha });
       if (!got) continue;
+      try { guardFormat(got.data.format, G.FORMAT); }
+      catch (e) { e.message = "A newer Tripboard saved these trips. Update these tools to use them."; throw e; }
       bundles[id] = got.data;
       doc = G.applyBundle(doc, got.data);
     }

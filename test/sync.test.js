@@ -32,7 +32,7 @@ function device(g, { connected = true } = {}) {
   w.window = w;
   w.globalThis = w;
   vm.createContext(w);
-  for (const f of ["src/keel/github.js", "src/model.js", "src/settings.js", "src/merge.js", "src/sync.js"]) vm.runInContext(read(f), w, { filename: f });
+  for (const f of ["src/keel/github.js", "src/keel/syncguard.js", "src/model.js", "src/settings.js", "src/merge.js", "src/sync.js"]) vm.runInContext(read(f), w, { filename: f });
   const T = w.Tripboard;
   if (connected) T.settings.setSync({ token: "tok", owner: "me", repo: "data", branch: "main" });
   const d = { T, doc: T.model.sanitizeDoc({}), version: 0, came: [], covers, files, meta };
@@ -287,6 +287,52 @@ const names = (list) => J(list.map((t) => t.name));
     g.fetch = async (...x) => { calls++; return real(...x); };
     assert.strictEqual((await a.sync()).state, "off");
     assert.strictEqual(calls, 0);
+  });
+
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ id: "p" + i, trip: "k", name: "Place " + i, category: "sight" }));
+  const lose = (d, keep) => { d.doc = d.T.model.sanitizeDoc({ ...J(d.doc), places: J(d.doc.places).slice(0, keep) }); d.version++; };
+  const placesOn = (g) => g.read("trips/k.json").places.length;
+
+  await test("a device that lost most of a trip's places gets them back, and deletes none", async () => {
+    const g = fakeGitHub();
+    const a = device(g), b = device(g);
+    a.edit((doc) => { doc.trips.push({ id: "k", name: "Kyoto" }); doc.places.push(...many(40)); });
+    await a.sync(); await b.sync();
+    // The repo unmoved since, then moved by the other device.
+    lose(b, 0);
+    assert.strictEqual((await b.sync()).state, "idle");
+    assert.deepStrictEqual([b.doc.places.length, placesOn(g)], [40, 40]);
+    a.edit((doc) => { doc.places[0].name = "Renamed"; });
+    await a.sync();
+    lose(b, 5);
+    await b.sync();
+    assert.deepStrictEqual([b.doc.places.length, placesOn(g)], [40, 40]);
+    assert.ok(b.doc.places.some((p) => p.name === "Renamed"));
+  });
+
+  await test("places you deleted yourself, however many, go everywhere", async () => {
+    const g = fakeGitHub();
+    const a = device(g), b = device(g);
+    a.edit((doc) => { doc.trips.push({ id: "k", name: "Kyoto" }); doc.places.push(...many(40)); });
+    await a.sync(); await b.sync();
+    b.edit((doc) => { doc.places = doc.places.slice(0, 5); });
+    await b.sync(); await a.sync();
+    assert.deepStrictEqual([a.doc.places.length, b.doc.places.length, placesOn(g)], [5, 5, 5]);
+  });
+
+  await test("a trip a newer release saved stops the sync and is not written over", async () => {
+    const g = fakeGitHub();
+    const a = device(g);
+    a.edit((doc) => doc.trips.push({ id: "k", name: "Kyoto" }));
+    await a.sync();
+    const newer = JSON.stringify({ ...g.read("trips/k.json"), format: 99, extra: [1] });
+    g.put("trips/k.json", newer);
+    a.edit((doc) => { doc.trips[0].name = "Mine"; });
+    const st = await a.sync();
+    assert.strictEqual(st.state, "error");
+    assert.match(a.T.sync.explain(st.error), /Update this one/);
+    assert.strictEqual(g.raw("trips/k.json").toString(), newer);
+    assert.deepStrictEqual(a.names(), ["Mine"]);
   });
 
   console.log(passed + " passed");

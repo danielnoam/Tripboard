@@ -32,12 +32,14 @@ src/views.js         Home, a trip's Today, board and map, the trip and place she
 src/styles.css       the tokens per theme, then the styles
 src/keel/drive.js    Google Drive: sign-in, upload in pieces, keeping the newest three, restore (from keel)
 src/keel/github.js   GitHub's API: files, trees, one-commit writes (from keel)
+src/keel/syncguard.js what stops a sync that lost records or meets a newer format (from keel; sync.js, share.js, merge.js's withoutLost and cli/core.js)
 src/keel/errlog.js   the errors this device hit (from keel, loaded first)
 src/keel/platform.js where it runs: browser, phone or desktop (from keel)
 src/keel/releases.js the update check and test builds (from keel)
 src/keel/changelog.js CHANGELOG.md read for Settings › About › Changelog (from keel)
 src/keel/update.js   the update bar: on Android, Update downloads the release's APK into the app's cache (Capacitor Filesystem) and opens Android's installer (FileOpener); elsewhere the browser has it (from keel)
 src/keel/motion.js   springs and moves, made in app.js (from keel)
+src/keel/place.js    where menus go, clear of the phone's bars, and the wheel and mouse drag on sideways rows (from keel)
 src/keel/sw-preview.js  the service worker's half of a test build (from keel)
 src/keel/i18n.js     languages: t()/tn() keyed by the English text, data-t in index.html, Intl dates and numbers (from keel)
 src/keel/qr.js       a QR encoder (from keel); synced but not loaded or cached yet
@@ -77,7 +79,7 @@ docs/                SCOPE.md (v1), SHARING.md, DRIVE.md (turning on Drive backu
 from-lifelog/        LifeLog's old Travel tab, for reference only; not loaded
 changes/             notes for the next release (changes/README.md)
 server.js            the local server: this computer only (from keel)
-tools/               release.js, keel-sync.js, keel-checks.js, android-version.js, unreleased.js (from keel)
+tools/               release.js, cut-release.js (picks the number), note.js (writes changes/<branch>.md), status.js and github.js (a PR's checks, builds and release), match-release.js and rebuild-test-builds.js (test builds keep up with releases), keel-sync.js, keel-checks.js, android-version.js, unreleased.js (from keel)
 tools/server-copy.js copies the app files the sharing server's bundle takes in to server/app/ (test/server.test.js checks they match)
 tools/build-www.js   copies sw.js's ASSETS into www/ (phones) or www-desktop/ (desktop), with app-build.json
 tools/android-manifest.js  what the app adds to Capacitor's AndroidManifest.xml, and the MainActivity it writes for Share → Tripboard (a SEND of text becomes a tripboard-share: address the App plugin passes on; views.js takeShares → the Add to a trip sheet → Add a place, the link attached once it's saved)

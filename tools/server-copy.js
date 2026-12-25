@@ -7,7 +7,7 @@
 //
 // The cloud connector (server/mcp.js) serves cli/'s tools, which load
 // src/'s model, merge, list import, places and weather and keel's
-// github.js. The copies keep the same paths under server/app/, so their
+// github.js and syncguard.js. The copies keep the same paths under server/app/, so their
 // require("../src/…") still works. Change the originals, then run this.
 const fs = require("fs");
 const path = require("path");
@@ -17,7 +17,7 @@ const OUT = path.join(ROOT, "server", "app");
 const FILES = [
   "cli/mcp.js", "cli/core.js", "cli/tools.js",
   "src/model.js", "src/merge.js", "src/listimport.js", "src/places.js", "src/weather.js",
-  "src/keel/github.js",
+  "src/keel/github.js", "src/keel/syncguard.js",
 ];
 // server/package.json makes its .js files modules; these are CommonJS.
 const PKG = JSON.stringify({ type: "commonjs", private: true }) + "\n";

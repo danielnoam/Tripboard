@@ -51,6 +51,7 @@ function device(W, env, me, doc) {
   w.window = w;
   w.Tripboard = { settings: { get: () => ({ me }) } };
   vm.createContext(w);
+  vm.runInContext(read("src/keel/syncguard.js"), w);
   vm.runInContext(read("src/merge.js"), w);
   vm.runInContext(read("src/share.js"), w);
   const d = { doc, S: w.Tripboard.share, meta, unshared: [] };
