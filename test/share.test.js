@@ -144,7 +144,9 @@ function browser({ allowed = [], bundled = false } = {}) {
   });
 
   await test("the apps' index.html: the policy with https: added, then csp.js writing the exact one first", async () => {
-    const { bundledIndexHtml, appIndexHtml, desktopIndexHtml } = require("../tools/build-www.js");
+    const { appIndexHtml, desktopIndexHtml } = require("../tools/build-www.js");
+    const { bundledIndexHtml, page: hook } = require("../tools/app-build.js");
+    assert.strictEqual(hook, bundledIndexHtml, "build-www.js runs it on both copies");
     const html = read("index.html");
     for (const page of [appIndexHtml(html), desktopIndexHtml(html)]) {
       const out = bundledIndexHtml(page);

@@ -1,7 +1,7 @@
 // The phone and desktop apps' Content-Security-Policy, with this device's
 // own sharing servers (src/share.js) in connect-src. The web app gets them
 // from sw.js; the bundled apps have no service worker, so
-// tools/build-www.js gives their index.html two things instead:
+// tools/app-build.js gives their index.html two things instead:
 //   - the page's own policy with "https:" added to connect-src, so that
 //     if this file never ran, everything but connect-src stays as strict;
 //   - <meta name="tripboard-csp">, the page's policy as it is, which this

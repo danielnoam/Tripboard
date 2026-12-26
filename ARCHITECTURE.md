@@ -81,8 +81,10 @@ changes/             notes for the next release (changes/README.md)
 server.js            the local server: this computer only (from keel)
 tools/               release.js, cut-release.js (picks the number), note.js (writes changes/<branch>.md), status.js and github.js (a PR's checks, builds and release), match-release.js and rebuild-test-builds.js (test builds keep up with releases), keel-sync.js, keel-checks.js, android-version.js, unreleased.js (from keel)
 tools/server-copy.js copies the app files the sharing server's bundle takes in to server/app/ (test/server.test.js checks they match)
-tools/build-www.js   copies sw.js's ASSETS into www/ (phones) or www-desktop/ (desktop), with app-build.json
-tools/android-manifest.js  what the app adds to Capacitor's AndroidManifest.xml, and the MainActivity it writes for Share → Tripboard (a SEND of text becomes a tripboard-share: address the App plugin passes on; views.js takeShares → the Add to a trip sheet → Add a place, the link attached once it's saved)
+tools/app-build.js   what Tripboard adds to its builds: the Android share filter and the MainActivity it writes for Share → Tripboard (a SEND of text becomes a tripboard-share: address the App plugin passes on; views.js takeShares → the Add to a trip sheet → Add a place, the link attached once it's saved), and the apps' CSP with the sharing servers
+tools/build-www.js   copies sw.js's ASSETS into www/ (phones) or www-desktop/ (desktop), with app-build.json (from keel, as are the rest here)
+tools/app-config.js  what the build tools ask about the app: keel.config.json's values and app-build.js
+tools/android-manifest.js  the generated Android project: no cloud backup, the updater's permission, app-build.js's entries
 tools/ios-project.js the iOS project's Info.plist keys and version
 tools/sign-apk.sh    signs the APK with the release key, or a throwaway one
 tools/test-build.sh  a pull request's build on the test-<branch> pre-release
@@ -179,7 +181,7 @@ adds a line here.
   every *.workers.dev instead was turned down (2026-11-21): anyone can
   make one for free, so it would let such a script send trips anywhere.
   The bundled phone and desktop apps have no service worker, so
-  tools/build-www.js gives their index.html the policy twice: once with
+  tools/app-build.js gives their index.html the policy twice: once with
   `https:` added to connect-src, and once as `<meta name="tripboard-csp">`,
   which src/csp.js, the first script, writes as a second policy with this
   device's servers (localStorage `tripboard.servers`, https only). Both

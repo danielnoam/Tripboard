@@ -1,4 +1,4 @@
-// Copies the app into www/, which is what Capacitor bundles into the phone
+// keel: copies the app into www/, which is what Capacitor bundles into the phone
 // apps, or www-desktop/ for the desktop app (Tauri, src-tauri/).
 //
 //   node tools/build-www.js [outDir] [--desktop]
@@ -12,9 +12,14 @@
 // Also writes app-build.json: the version, the repo the build came from (so
 // the app knows whose Releases to check for a newer version) and the web
 // copy's address. keel's platform.js reads it (Keel.platform.ready).
+//
+// An app with something of its own to do to the bundled index.html has a
+// page(html, { desktop, out, root }) in tools/app-build.js: it gets the page
+// as below, and returns it as it should ship (it may write files to out too).
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
+const { appBuild } = require("./app-config.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const ARGS = process.argv.slice(2);
@@ -47,13 +52,13 @@ function appVersion(root = ROOT) {
   return m[1];
 }
 
-// owner/repo: from Actions when building there, else from the git remote.
 // <meta name="keel-site"> in index.html, ending in "/", or null.
 function siteMeta(root = ROOT) {
   const m = fs.readFileSync(path.join(root, "index.html"), "utf8").match(/<meta name="keel-site" content="(https:\/\/[^"]+)"/i);
   return m ? m[1].trim().replace(/\/?$/, "/") : null;
 }
 
+// owner/repo: from Actions when building there, else from the git remote.
 function repoSlug() {
   if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
   try {
@@ -93,20 +98,6 @@ function desktopIndexHtml(html) {
   return out;
 }
 
-// The phone and desktop apps have no service worker to add someone's own
-// sharing servers to connect-src (sw.js does it for the web app), so their
-// copy carries the policy for src/csp.js to write with those servers in it,
-// as the first script, and keeps its own with "https:" added to connect-src
-// in case that script never ran. Both policies apply, so connect-src is
-// csp.js's list.
-function bundledIndexHtml(html) {
-  const m = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);
-  if (!m || !/connect-src 'self'/.test(m[1])) throw new Error("couldn't find index.html's CSP and its connect-src 'self' for the app's copy");
-  const wide = m[1].replace(/(connect-src [^;]*)/, "$1 https:");
-  return html.replace(m[0], '<meta http-equiv="Content-Security-Policy" content="' + wide + '">\n' +
-    '  <meta name="tripboard-csp" content="' + m[1] + '">\n  <script src="src/csp.js"></script>');
-}
-
 function build(out = OUT, root = ROOT, desktop = DESKTOP) {
   const assets = assetList(root);
   const missing = referencedByIndex(root).filter((f) => !assets.includes(f));
@@ -114,6 +105,7 @@ function build(out = OUT, root = ROOT, desktop = DESKTOP) {
     throw new Error("index.html loads files sw.js's ASSETS doesn't list, so neither the offline cache " +
       "nor the app would have them: " + missing.join(", "));
   }
+  const { page } = appBuild(root);
   fs.rmSync(out, { recursive: true, force: true });
   for (const rel of assets) {
     const from = path.join(root, rel);
@@ -121,12 +113,14 @@ function build(out = OUT, root = ROOT, desktop = DESKTOP) {
     const to = path.join(out, rel);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     if (rel === "index.html") {
-      const html = fs.readFileSync(from, "utf8");
-      fs.writeFileSync(to, bundledIndexHtml(desktop ? desktopIndexHtml(html) : appIndexHtml(html)));
+      const web = fs.readFileSync(from, "utf8");
+      const html = desktop ? desktopIndexHtml(web) : appIndexHtml(web);
+      const own = page ? page(html, { desktop, out, root }) : html;
+      if (typeof own !== "string") throw new Error("tools/app-build.js's page() returned no page");
+      fs.writeFileSync(to, own);
     }
     // What's merged since the last release, on top as "## [Unreleased]",
-    // so a build of main or a test build says what it has beyond its
-    // version ("Not released yet" in About › Changelog).
+    // so a build of main says what it has beyond its version.
     else if (rel === "CHANGELOG.md") fs.writeFileSync(to, require("./release.js").withPending(root));
     else fs.copyFileSync(from, to);
   }
@@ -153,4 +147,4 @@ if (require.main === module) {
   const r = build();
   console.log("www: " + r.files + " files → " + path.relative(ROOT, r.out) + " (" + r.info.version + ", " + (r.info.repo || "no repo") + ")");
 }
-module.exports = { build, siteMeta, assetList, referencedByIndex, appVersion, appIndexHtml, desktopIndexHtml, bundledIndexHtml };
+module.exports = { build, siteMeta, assetList, referencedByIndex, appVersion, appIndexHtml, desktopIndexHtml };

@@ -45,7 +45,7 @@ Once, when the repo is new:
 
 The app id is `com.danielnoam.trips` and the repo is assumed to be
 `danielnoam/tripboard`: if it's named differently, change `src-tauri/tauri.conf.json`'s
-two GitHub addresses and the fallback in `tools/desktop-files.js`.
+two GitHub addresses.
 
 ## Features
 
