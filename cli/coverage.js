@@ -1,6 +1,6 @@
 // What the app can do, and which CLI command / MCP tool does the same, so
 // a chat can do everything a person can. test/coverage.test.js reads the
-// app (model.js's fields and functions, index.html's sheets, views.js's
+// app (model.js's fields and functions, index.html's sheets, the screens'
 // Settings pages and undoable actions, sync.js's repo files) and fails
 // when something there isn't listed here. Each entry is the tools (MCP
 // names, from cli/tools.js) that cover it, or a string saying why none
@@ -88,7 +88,7 @@ const sheets = {
   moveSheet: ["batch_update", "update_place"],
 };
 
-// Settings pages (#/settings/<page> in views.js).
+// Settings pages (#/settings/<page> in views.js and src/views/).
 const settings = {
   sharing: "device: your name is kept on each device (your id is me.json, which the CLI reads); the sharing server is its own page (server)",
   data: ["export_backup", "import_backup"],
@@ -104,7 +104,7 @@ const settings = {
   changelog: "device: the changelog bundled with this copy of the app; CHANGELOG.md is in the repo for anyone to read",
 };
 
-// What the app can undo (views.js's undoable(), by its English message).
+// What the app can undo (views/data.js's undoable(), by its English message).
 const actions = {
   "Imported 1 place.": ["import_places"],
   "Added {name}.": ["add_place"],

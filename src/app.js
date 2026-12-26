@@ -2,7 +2,8 @@
 // errlog.js first, then platform.js (where it runs), releases.js and
 // update.js (updates) and motion.js (springs and moves); then
 // Tripboard's own model.js (the data and the board's sorts), store.js (IndexedDB), icons.js,
-// ui.js (the generic parts) and views.js (the screens and sheets).
+// ui.js (the generic parts), and views/ and views.js (the screens and
+// sheets).
 (function () {
   const APP_VERSION = "0.9.0";
   const K = window.Keel;
@@ -101,5 +102,5 @@
   T.store.init()
     .then(() => T.store.load())
     .catch((e) => { K.errlog.note("load", String(e)); return null; })
-    .then((doc) => T.views.start({ doc: doc || { trips: [], places: [] }, store: T.store, motion, save }));
+    .then((doc) => T.views.start({ doc: doc || { trips: [], places: [] }, store: T.store, save }));
 })();

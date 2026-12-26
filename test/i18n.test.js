@@ -14,7 +14,7 @@ function test(name, fn) {
 }
 
 const ROOT = path.join(__dirname, "..");
-const src = fs.readdirSync(path.join(ROOT, "src")).filter((f) => f.endsWith(".js")).map((f) => path.join(ROOT, "src", f));
+const src = ["src", "src/views"].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith(".js")).map((f) => path.join(ROOT, d, f)));
 // keel's update.js draws the update bar, so its words are Tripboard's too.
 const used = i18n.keys([...src, path.join(ROOT, "src/keel/update.js"), path.join(ROOT, "index.html")]);
 const langs = path.join(ROOT, "src/lang");

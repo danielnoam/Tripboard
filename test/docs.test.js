@@ -18,8 +18,8 @@ const doc = fs.readFileSync(path.join(ROOT, "ARCHITECTURE.md"), "utf8");
 const lower = doc.toLowerCase();
 const list = (dir, keep) => fs.readdirSync(path.join(ROOT, dir)).filter(keep).map((f) => dir + "/" + f);
 
-test("ARCHITECTURE.md names every file in src/ and src/keel/ by its path", () => {
-  const files = [...list("src", (f) => /\.(js|css)$/.test(f)), ...list("src/keel", (f) => f.endsWith(".js"))];
+test("ARCHITECTURE.md names every file in src/, src/views/ and src/keel/ by its path", () => {
+  const files = [...list("src", (f) => /\.(js|css)$/.test(f)), ...list("src/views", () => true), ...list("src/keel", (f) => f.endsWith(".js"))];
   assert.deepStrictEqual(files.filter((f) => !doc.includes(f)), []);
 });
 

@@ -1,163 +1,24 @@
-// Tripboard's screens: Home (new trip, my trips) and a trip's board, and
-// the trip and place sheets. app.js starts it with the loaded data; every
-// change goes through save(), which keeps the store and the screen in step.
+// Tripboard's screens: Home (new trip, my trips) and a trip's board, the
+// trip and place sheets, and the routing between them all. app.js starts it
+// with the loaded data. It loads after src/views/, whose files hold the rest.
 (function () {
   const UI = window.Tripboard.ui;
+  const V = window.Tripboard.views;
   const M = window.Tripboard.model;
   const icon = window.Tripboard.icon;
-  const catIcon = window.Tripboard.catIcon;
   const W = window.Tripboard.weather;
   const OFF = window.Tripboard.offline;
   const SHARE = window.Tripboard.share;
   const TM = window.Tripboard.map;
   const SET = window.Tripboard.settings;
   const PL = window.Tripboard.places;
-  const SYNC = window.Tripboard.sync;
   const DRIVE = window.Tripboard.drive;
   const { $, el, radioKeys, toast, TAB_PAGE, TAB_BUBBLE, PAGE_OUT, onSpring, lessMotion, segBubble, swell, go, stamp,
     openSheet, closeSheet, appPlugin, armDelete, confirmDelete, armConfirm, pressBounce, onHold, qHeld, openQuick,
     quickMenus } = UI;
-  // A category's mark, with the icon you picked: in your list, else the one its trip carries.
-  const catMark = (id, tripId, cls) => window.Tripboard.catMark(id, tripId, cls);
-
-  const today = () => {
-    const d = new Date();
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  };
-  const asDate = (day) => new Date(day + "T12:00:00");
-  // Dates and times, in Settings › Display's clock and (in English) date order.
-  const dateLang = () => { const d = SET.get().display.dates; return i18n.lang === "en" && d ? (d === "dm" ? "en-GB" : "en-US") : i18n.lang; };
-  const fmt = (opts) => { const c = SET.get().display.clock; return new Intl.DateTimeFormat(dateLang(), opts.hour && c ? { ...opts, hour12: c === "12" } : opts); };
-  const dayLabel = (day) => fmt({ weekday: "short", day: "numeric", month: "short" }).format(asDate(day));
-  function rangeLabel(t) {
-    if (!t.start) return i18n.t("No dates yet");
-    const e = t.end || t.start;
-    const f = fmt({ day: "numeric", month: "short", year: "numeric" });
-    return f.formatRange ? f.formatRange(asDate(t.start), asDate(e)) : f.format(asDate(t.start)) + " – " + f.format(asDate(e));
-  }
-  function whenLabel(t) {
-    const s = M.tripStatus(t, today());
-    if (s === "now") return i18n.t("Under way");
-    if (s === "past") return i18n.t("Been");
-    if (s === "upcoming") { const n = M.daysUntil(t.start, today()); return n === 1 ? i18n.t("Tomorrow") : i18n.t("In {n} days", { n }); }
-    return "";
-  }
-  const daysLabel = (p) => (p.endDay ? dayLabel(p.day) + " – " + dayLabel(p.endDay) : dayLabel(p.day));
-  const hm = (t) => (SET.get().display.clock === "12" ? fmt({ hour: "numeric", minute: "2-digit" }).format(new Date("2000-01-01T" + t + ":00")) : t);
-  // On a day: a stay's check-in or check-out, when it's that day. Without
-  // one (sorts other than time, the map): both.
-  function timeLabel(p, day) {
-    if (M.isStay(p)) {
-      const part = day ? M.stayPart(p, day) : null;
-      const cin = p.time && part !== "out" && part !== "night" ? i18n.t("Check-in {time}", { time: hm(p.time) }) : "";
-      const cout = p.endTime && part !== "in" && part !== "night" ? i18n.t("Check-out {time}", { time: hm(p.endTime) }) : "";
-      // A non-breaking hyphen, so "Check-in" doesn't break over two lines.
-      return [cin, cout].filter(Boolean).join(" · ").replace(/-/g, "\u2011");
-    }
-    return p.time ? hm(p.time) + (p.endTime ? "–" + hm(p.endTime) : "") : "";
-  }
-  // A destination's dates, "Feb 6 – 13", or "No dates".
-  function destRange(d) {
-    if (!d.start) return i18n.t("No dates");
-    const f = fmt({ day: "numeric", month: "short" });
-    return d.end === d.start ? f.format(asDate(d.start)) : f.formatRange ? f.formatRange(asDate(d.start), asDate(d.end)) : f.format(asDate(d.start)) + " – " + f.format(asDate(d.end));
-  }
-
-  let doc, store, motion, saveDoc;
-  const covers = new Map();
-  const view = { trip: null, sort: "time", only: [], mapCats: [], stars: "", check: false, unplacedOpen: false, destShut: [], from: null, mode: "board", pick: null, sel: null, deskMap: true, split: 0 };
-  try { Object.assign(view, JSON.parse(localStorage.getItem("tripboard.view") || "{}"), { trip: null }); } catch (e) { /* first visit */ }
-  // The Plan goes by time or destination; category, importance, rating and
-  // distance were views of their own up to 0.7, and are filters (or gone) now.
-  if (view.sort !== "area") view.sort = "time";
-  if (!M.STAR_FILTERS.includes(view.stars)) view.stars = "";
-  view.check = view.check === true;
-  const remember = () => { try { localStorage.setItem("tripboard.view", JSON.stringify({ sort: view.sort, only: view.only, mapCats: view.mapCats, stars: view.stars, check: view.check, unplacedOpen: view.unplacedOpen, destShut: view.destShut, deskMap: view.deskMap, split: view.split })); } catch (e) { /* private window */ } };
-
-  const findTrip = (id) => doc.trips.find((t) => t.id === id);
-  const placesOf = (id) => doc.places.filter((p) => p.trip === id);
-  // What you may do on a trip, by its share settings (M.access).
-  const meId = () => window.Tripboard.settings.get().me.id;
-  const mayEdit = (trip) => !trip || M.can(trip, meId(), "edit");
-  const sees = (trip, section) => !trip || M.can(trip, meId(), section);
-  // A sheet for someone who can only view: its fields read-only, and its
-  // Save and Delete gone. Open, Save a copy and Cancel stay.
-  function lockForm(form, locked) {
-    for (const n of form.querySelectorAll("input, select, textarea, button")) {
-      if (n.matches("[data-close], .attached-file, #fileOpen, #fileSaveCopy")) continue;
-      if (n.type === "submit" || n.classList.contains("danger")) {
-        if (locked && !n.hidden) { n.hidden = true; n.dataset.lockHidden = ""; }
-        else if (!locked && "lockHidden" in n.dataset) { n.hidden = false; delete n.dataset.lockHidden; }
-      } else n.disabled = locked;
-    }
-  }
-  // Every change goes through here: cleaned, stamped against the last save
-  // (updatedAt, and what was deleted), kept, drawn, and sent to sync.
-  let lastSaved = "{}", version = 0;
-  // Your place categories (Settings → Categories).
-  const cats = () => M.catList((SET.get().categories || {}).list);
-  window.Tripboard.catLook = (id, tripId) => M.catIconOf(cats(), tripId ? findTrip(tripId) : null, id);
-  function save() {
-    version++;
-    doc = M.stamp(JSON.parse(lastSaved), M.carryCats(M.sanitizeDoc(doc), cats()), undefined, SET.get().me.id);
-    lastSaved = JSON.stringify(doc);
-    saveDoc(doc);
-    render();
-    if (window.Tripboard.sync) window.Tripboard.sync.soon();
-    if (window.Tripboard.share) window.Tripboard.share.soon();
-  }
-  // What a sync brought from your other devices, the AI connector or a
-  // shared trip's people, as one note. It waits for an Undo note to go, so
-  // a sync never takes your Undo away.
-  let arrivalTimer = null;
-  function tellArrivals(came) {
-    const { added, updated, removed } = came;
-    if (!added.length && !updated.length && !removed.length) return;
-    const parts = [];
-    if (added.length === 1) parts.push(i18n.t("New trip: {name}.", { name: added[0].name }));
-    else if (added.length && added.length <= 3) parts.push(i18n.t("New trips: {join}.", { join: i18n.join(added.map((t) => t.name)) }));
-    else if (added.length) parts.push(i18n.tn(added.length, "1 new trip.", "{n} new trips."));
-    if (updated.length === 1) parts.push(i18n.t("{name} was updated.", { name: updated[0].name }));
-    else if (updated.length && updated.length <= 3) parts.push(i18n.t("Updated: {join}.", { join: i18n.join(updated.map((t) => t.name)) }));
-    else if (updated.length) parts.push(i18n.tn(updated.length, "1 trip was updated.", "{n} trips were updated."));
-    if (removed.length === 1) parts.push(i18n.t("{name} was deleted on another device.", { name: removed[0].name }));
-    else if (removed.length) parts.push(i18n.tn(removed.length, "1 trip was deleted on another device.", "{n} trips were deleted on another device."));
-    const one = added.length === 1 && !updated.length && !removed.length && view.trip !== added[0].id ? added[0] : null;
-    const show = () => {
-      if (Date.now() < UI.undoUntil) { clearTimeout(arrivalTimer); arrivalTimer = setTimeout(show, UI.undoUntil - Date.now() + 200); return; }
-      toast(parts.join(" "), null, one ? { label: i18n.t("Open"), run: () => { go("#/trip/" + one.id); } } : null);
-    };
-    show();
-  }
-  // Makes a change that Undo can take back: the whole doc as it was before.
-  function undoable(text, change, after) {
-    const before = JSON.stringify(doc);
-    change();
-    save();
-    toast(text, async () => {
-      doc = JSON.parse(before);
-      if (after) await after();
-      save();
-      toast(i18n.t("Undone."));
-    });
-  }
-
-  const artUrl = (name) => (M.COVER_ART.includes(name) ? "assets/covers/" + name + ".svg" : null);
-  async function coverUrl(trip) {
-    if (!trip.cover) return null;
-    if (covers.has(trip.id)) return covers.get(trip.id);
-    const blob = await store.cover(trip.id);
-    const url = blob ? URL.createObjectURL(blob) : null;
-    covers.set(trip.id, url);
-    return url;
-  }
-  // A cover with no photo gets one of a few tints, the same each time.
-  const tint = (id) => "tint-" + ([...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5);
-  function coverBox(trip, cls) {
-    const box = el("div." + cls + "." + tint(trip.id));
-    coverUrl(trip).then((url) => { const src = url || artUrl(trip.art); if (src) box.append(el("img", { src, alt: "" })); });
-    return box;
-  }
+  const { catMark, today, asDate, fmt, dayLabel, rangeLabel, whenLabel, daysLabel, hm, timeLabel, destRange, covers,
+    view, remember, findTrip, placesOf, meId, mayEdit, sees, lockForm, version, cats, begin, save, undoable, artUrl,
+    coverUrl, coverBox, adopt, unshared, coverChanged } = V;
 
   // ---------- Importing a Google Maps list (src/listimport.js) ----------
   // The places come in at once (Undo takes them all back); the ones without
@@ -177,7 +38,7 @@
       fresh.push(p);
     }
     if (!fresh.length) { toast(items.length ? i18n.t("Those places are all in this trip already.") : i18n.t("No places found in that.")); return; }
-    undoable(i18n.tn(fresh.length, "Imported 1 place.", "Imported {n} places."), () => { doc.places.push(...fresh); });
+    undoable(i18n.tn(fresh.length, "Imported 1 place.", "Imported {n} places."), () => { V.doc.places.push(...fresh); });
     await locateImported(trip, fresh.filter((p) => p.lat == null).map((p) => p.id));
   }
   // Two names for the same place: one holds the other, once accents, case
@@ -192,18 +53,18 @@
     const known = cats().map(([id]) => id);
     let found = 0, unsure = 0;
     for (const [i, id] of ids.entries()) {
-      const p = doc.places.find((x) => x.id === id);
+      const p = V.doc.places.find((x) => x.id === id);
       if (!p) continue;
       toast(i18n.t("Finding {name} on the map ({at} of {total})…", { name: p.name, at: i + 1, total: ids.length }));
       const near = placesOf(trip.id).filter((x) => x.lat != null);
       let r = null, asked = false;
       try {
-        const got = await keyedSearch(p.name + (trip.destinations[0] && !near.length ? ", " + trip.destinations[0] : ""),
+        const got = await V.keyedSearch(p.name + (trip.destinations[0] && !near.length ? ", " + trip.destinations[0] : ""),
           { chain: SET.chain("search"), keys: { google: prov.google.key, maptiler: prov.maptiler.key }, near });
         r = got.results[0];
         asked = true;
       } catch (e) { /* stays without a location */ }
-      const cur = doc.places.find((x) => x.id === id);
+      const cur = V.doc.places.find((x) => x.id === id);
       if (cur && cur.lat == null && asked) {
         if (r) {
           Object.assign(cur, { lat: r.lat, lng: r.lng, updatedAt: new Date().toISOString() });
@@ -347,7 +208,7 @@
     if (/\.json$/i.test(file.name)) { try { data = JSON.parse(text); } catch (err) { /* not JSON: a list's parser says so */ } }
     if (data && data.app === "tripboard") {
       if (editingTrip) { toast(i18n.t("That's a whole trip saved from Tripboard. Open it with Import from file in New trip.")); return; }
-      if (await restoreData(data)) await closeSheet($("tripSheet"));
+      if (await V.restoreData(data)) await closeSheet($("tripSheet"));
       return;
     }
     const LI = window.Tripboard.listImport;
@@ -368,7 +229,7 @@
   // ---------- Home ----------
   function renderHome(main) {
     $("title").textContent = "Tripboard"; // en-only: the app's name
-    const trips = M.sortTrips(doc.trips, today());
+    const trips = M.sortTrips(V.doc.trips, today());
     if (!trips.length) {
       main.append(el("div.empty", {}, el("p", { text: i18n.t("No trips yet.") }), el("p.dim", { text: i18n.t("Make one with + at the top, then add the places you want to see.") })));
     } else {
@@ -388,7 +249,7 @@
       el("li.new-card-item", {}, el("button.new-card", { type: "button", tabindex: "-1", "aria-hidden": "true", onclick: (e) => openTrip(null, e.currentTarget) },
         icon("plus"), el("span", { text: i18n.t("New trip") })))));
     }
-    if (!store.persistent) main.append(el("p.note", { text: i18n.t("This browser isn't keeping data: trips last until the tab closes.") }));
+    if (!V.store.persistent) main.append(el("p.note", { text: i18n.t("This browser isn't keeping data: trips last until the tab closes.") }));
     main.append(el("p.dim.version", { text: i18n.t("Version {version}", { version: window.Tripboard.version }) }));
   }
 
@@ -732,7 +593,7 @@
   // each of its pages one more.
   function depthOf(hash) {
     const sm = /^#\/settings(?:\/(.+))?$/.exec(hash);
-    if (sm) { let d = 1; for (let pg = sm[1]; pg; pg = settingsParent(pg)) d++; return d; }
+    if (sm) { let d = 1; for (let pg = sm[1]; pg; pg = V.settingsParent(pg)) d++; return d; }
     if (/^#\/trip\/[\w-]+\/share/.test(hash)) return 2;
     return /^#\/(trip|join|p)\//.test(hash) ? 1 : 0;
   }
@@ -1083,7 +944,7 @@
   }
 
   // ---------- Expenses ----------
-  const expensesOf = (id) => (doc.expenses || []).filter((x) => x.trip === id);
+  const expensesOf = (id) => (V.doc.expenses || []).filter((x) => x.trip === id);
   function money(amount, currency) {
     try { return new Intl.NumberFormat(i18n.lang, { style: "currency", currency }).format(amount); }
     catch (e) { return amount + " " + currency; }
@@ -1109,7 +970,7 @@
       wrap.append(el("section.group", {},
         el("div.group-head", {}, el("h2", { text: title }), el("span.count", { text: moneyList(M.expenseTotals(g.items)) })),
         el("div.xrows", {}, g.items.map((x) => {
-          const place = x.place && doc.places.find((p) => p.id === x.place);
+          const place = x.place && V.doc.places.find((p) => p.id === x.place);
           return el("button.xrow", { type: "button", onclick: (e) => openExpense(x, trip, e.currentTarget) },
             el("span.xrow-text", {}, el("span.xrow-title", { text: x.title }),
               el("span.xrow-meta", { text: M.EXPENSE_CATEGORY.get(x.category) + (place ? " · " + place.name : "") + (x.note ? " · " + x.note : "") })),
@@ -1120,7 +981,7 @@
   }
 
   // ---------- Files ----------
-  const filesOf = (id) => (doc.files || []).filter((x) => x.trip === id);
+  const filesOf = (id) => (V.doc.files || []).filter((x) => x.trip === id);
   const sizeLabel = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
   const kindOf = (f) => {
     const ext = (/\.(\w{1,5})$/.exec(f.name) || [])[1];
@@ -1154,11 +1015,11 @@
       if (file.size > M.MAX_FILE_MB * 1e6) { big.push(file.name); continue; }
       const stamp = new Date().toISOString();
       const f = M.sanitizeFile({ id: M.newId(), trip: trip.id, name: file.name, type: file.type, size: file.size, local, place, createdAt: stamp, updatedAt: stamp });
-      await store.setFile(f.id, file);
+      await V.store.setFile(f.id, file);
       haveFiles.add(f.id);
       added.push(f);
     }
-    if (added.length) { doc.files = (doc.files || []).concat(added); save(); }
+    if (added.length) { V.doc.files = (V.doc.files || []).concat(added); save(); }
     if (big.length) toast(i18n.tn(big.length, "{join} is over {MAX_FILE_MB} MB, too big to keep here.", "{join} are over {MAX_FILE_MB} MB, too big to keep here.", { join: i18n.join(big), MAX_FILE_MB: M.MAX_FILE_MB }));
     else if (added.length) toast(i18n.tn(added.length, "Added 1 file.", "Added {n} files."));
     if ($("placeSheet").open) paintPlaceFiles();
@@ -1182,7 +1043,7 @@
         el("p.dim", { text: window.matchMedia("(pointer: fine)").matches ? i18n.t("Keep tickets, bookings, links and notes with the trip, to open without a connection. Add one with +, or drop a file here.") : i18n.t("Keep tickets, bookings, links and notes with the trip, to open without a connection. Add one with +.") })));
       return;
     }
-    const placeName = (f) => { const p = f.place && doc.places.find((x) => x.id === f.place); return p ? p.name : ""; };
+    const placeName = (f) => { const p = f.place && V.doc.places.find((x) => x.id === f.place); return p ? p.name : ""; };
     const local = (f) => (f.local ? el("span.attached-local", { title: i18n.t("Only this device"), "aria-label": i18n.t("Only this device") }, icon("phone")) : null);
     const row = (f) => {
       const meta = f.kind === "link" ? [M.linkHost(f.url), placeName(f)]
@@ -1234,11 +1095,11 @@
   // Adds a new link or note, or changes the one being edited.
   function keepEntry(editing, trip, fields, local) {
     if (editing) {
-      const f = (doc.files || []).find((x) => x.id === editing.id);
+      const f = (V.doc.files || []).find((x) => x.id === editing.id);
       if (f) { Object.assign(f, fields); if (local) f.local = true; else delete f.local; }
     } else {
       const stamp = new Date().toISOString();
-      doc.files = (doc.files || []).concat(M.sanitizeFile({ id: M.newId(), trip: trip.id, ...fields, local, createdAt: stamp, updatedAt: stamp }));
+      V.doc.files = (V.doc.files || []).concat(M.sanitizeFile({ id: M.newId(), trip: trip.id, ...fields, local, createdAt: stamp, updatedAt: stamp }));
     }
     save();
     if ($("placeSheet").open) paintPlaceFiles();
@@ -1248,7 +1109,7 @@
     if (!f) return;
     armDelete(btn, i18n.t("Delete"), () => {
       closeSheet(sheet);
-      undoable(i18n.t("Deleted {name}.", { name: f.name }), () => { doc.files = doc.files.filter((x) => x.id !== f.id); });
+      undoable(i18n.t("Deleted {name}.", { name: f.name }), () => { V.doc.files = V.doc.files.filter((x) => x.id !== f.id); });
       if ($("placeSheet").open) paintPlaceFiles();
     });
   }
@@ -1331,7 +1192,7 @@
     $("filePlace").value = f.place && placesOf(trip.id).some((p) => p.id === f.place) ? f.place : "";
     fileLocal = !!f.local;
     paintKept();
-    const blob = await store.file(f.id);
+    const blob = await V.store.file(f.id);
     $("fileInfo").textContent = i18n.t(blob ? "{kind} · {size} · added {date}" : "{kind} · {size} · added {date}. It isn't on this device yet; it comes with the next sync.", { kind: kindOf(f), size: sizeLabel(f.size), date: i18n.date(new Date(f.createdAt)) });
     $("fileOpen").disabled = $("fileSaveCopy").disabled = !blob;
     const url = () => URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: f.type }));
@@ -1339,7 +1200,7 @@
     $("fileSaveCopy").onclick = () => saveOut(f.name, blob, f.type);
     armDelete($("fileDelete"), i18n.t("Delete"), () => {
       closeSheet($("fileSheet"));
-      undoable(i18n.t("Deleted {name}.", { name: f.name }), () => { doc.files = doc.files.filter((x) => x !== f); });
+      undoable(i18n.t("Deleted {name}.", { name: f.name }), () => { V.doc.files = V.doc.files.filter((x) => x !== f); });
     });
     lockForm(form, !mayEdit(trip));
     openSheet($("fileSheet"), from);
@@ -1365,13 +1226,13 @@
   }
   // Opens a file's bytes in a new tab, or says why it can't.
   async function viewFile(f) {
-    const blob = await store.file(f.id);
+    const blob = await V.store.file(f.id);
     if (!blob) { toast(i18n.t("{name} isn't on this device yet; it comes with the next sync.", { name: f.name })); return; }
     const u = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: f.type }));
     window.open(u, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(u), 60000);
   }
-  const filesOn = (placeId) => (doc.files || []).filter((f) => f.place === placeId);
+  const filesOn = (placeId) => (V.doc.files || []).filter((f) => f.place === placeId);
   function fileButtons(list) {
     return list.map((f) => {
       // A link shows where it goes, in grey after its name, as far as there's room.
@@ -1394,9 +1255,9 @@
 
   // Bytes whose record is gone (deleted, past its Undo) are let go at start.
   async function sweepFiles() {
-    const ids = await store.fileIds().catch(() => []);
-    const live = new Set((doc.files || []).map((f) => f.id));
-    for (const id of ids) if (!live.has(id)) await store.dropFile(id);
+    const ids = await V.store.fileIds().catch(() => []);
+    const live = new Set((V.doc.files || []).map((f) => f.id));
+    for (const id of ids) if (!live.has(id)) await V.store.dropFile(id);
     haveFiles = new Set(ids.filter((id) => live.has(id)));
     if (view.mode === "files") render();
   }
@@ -1443,7 +1304,7 @@
     $("expenseDelete").hidden = !x;
     if (x) armDelete($("expenseDelete"), i18n.t("Delete"), () => {
       closeSheet($("expenseSheet"));
-      undoable(i18n.t("Deleted {title}.", { title: x.title }), () => { doc.expenses = doc.expenses.filter((e) => e !== x); });
+      undoable(i18n.t("Deleted {title}.", { title: x.title }), () => { V.doc.expenses = V.doc.expenses.filter((e) => e !== x); });
     });
     lockForm(f, !mayEdit(trip));
     openSheet($("expenseSheet"), from);
@@ -1466,7 +1327,7 @@
       day: expenseTrip.start ? $("expenseDay").value : $("expenseDayInput").value, place: f.place.value, note: f.note.value, updatedAt: stamp });
     if (!$("expensePaidRow").hidden) x.paidBy = $("expensePaidBy").value;
     try { localStorage.setItem("tripboard.currency", x.currency); } catch (err) { /* private window */ }
-    if (!editingExpense) { doc.expenses = doc.expenses || []; doc.expenses.push(x); }
+    if (!editingExpense) { V.doc.expenses = V.doc.expenses || []; V.doc.expenses.push(x); }
     const closing = closeSheet($("expenseSheet"));
     save();
     await closing;
@@ -1552,7 +1413,7 @@
       const name = t.dataset.into || "", w = what;
       const stamp = new Date().toISOString();
       if (w.place) {
-        const p = doc.places.find((x) => x.id === w.place);
+        const p = V.doc.places.find((x) => x.id === w.place);
         if (!p) return;
         undoable(i18n.t("Moved {name} to {to}.", { name: p.name, to: name }), () => { M.setDest(trip, p, name); p.updatedAt = stamp; });
         return;
@@ -1726,7 +1587,7 @@
       const t = dragging && target(e);
       if (!t) return;
       e.preventDefault();
-      const p = doc.places.find((x) => x.id === dragging);
+      const p = V.doc.places.find((x) => x.id === dragging);
       const grp = t.closest("[data-drop]");
       if (p && grp && picked && picked.has(p.id) && picked.size > 1) moveMany(grp.dataset.drop, t.dataset.slot || "");
       else if (p && grp) movePlace(p, grp.dataset.drop, t.dataset.slot || "");
@@ -1820,7 +1681,7 @@
   // (list names the doc's records; x null is a new one).
   function againOn(d, list, x, trip, open) {
     d.again = () => {
-      const t = findTrip(trip.id), y = x && (doc[list] || []).find((z) => z.id === x.id);
+      const t = findTrip(trip.id), y = x && (V.doc[list] || []).find((z) => z.id === x.id);
       if (!t || (x && !y)) return false;
       open(y || null, t);
     };
@@ -1865,7 +1726,7 @@
     showCoverPreview(trip ? await coverUrl(trip) : null, trip && trip.art);
     $("tripDelete").hidden = $("tripDup").hidden = !trip;
     $("tripFileRow").hidden = !trip;
-    $("tripExport").onclick = () => trip && saveBackup([trip.id]);
+    $("tripExport").onclick = () => trip && V.saveBackup([trip.id]);
     $("tripOfflineRow").hidden = !trip;
     $("tripImportLink").value = "";
     $("tripImportRow").hidden = false;
@@ -2048,7 +1909,7 @@
   // the nearest. Only once there's a choice to make: two or more, or dates.
   async function findDest(name) {
     const prov = SET.get().providers;
-    const got = await keyedSearch(name, { chain: SET.chain("search"), keys: { google: prov.google.key, maptiler: prov.maptiler.key } });
+    const got = await V.keyedSearch(name, { chain: SET.chain("search"), keys: { google: prov.google.key, maptiler: prov.maptiler.key } });
     const r = got.results[0];
     return r ? { lat: r.lat, lng: r.lng } : null;
   }
@@ -2106,12 +1967,12 @@
     if (pendingCover !== undefined) {
       if (covers.get(trip.id)) URL.revokeObjectURL(covers.get(trip.id));
       covers.delete(trip.id);
-      if (pendingCover) { await store.setCover(trip.id, pendingCover); trip.cover = true; }
-      else { await store.dropCover(trip.id); trip.cover = false; }
+      if (pendingCover) { await V.store.setCover(trip.id, pendingCover); trip.cover = true; }
+      else { await V.store.dropCover(trip.id); trip.cover = false; }
       trip.coverAt = stamp;
     }
     if (pendingArt !== undefined) { if (pendingArt) trip.art = pendingArt; else delete trip.art; }
-    if (!editingTrip) doc.trips.push(trip);
+    if (!editingTrip) V.doc.trips.push(trip);
     const shared = !editingTrip && shareWaiting;
     const closing = closeSheet($("tripSheet"));
     save();
@@ -2119,17 +1980,17 @@
     await closing;
     const list = !editingTrip && pendingList;
     pendingList = null;
-    if (list) await importList(doc.trips.find((t) => t.id === trip.id) || trip, list.places);
+    if (list) await importList(V.doc.trips.find((t) => t.id === trip.id) || trip, list.places);
     locateDests(trip.id);
     if (shared) shareInto(findTrip(trip.id) || trip, shared);
   });
   async function deleteTrip(trip) {
-    const blob = trip.cover ? await store.cover(trip.id) : null;
-    if (blob) store.dropCover(trip.id);
+    const blob = trip.cover ? await V.store.cover(trip.id) : null;
+    if (blob) V.store.dropCover(trip.id);
     closeSheet($("tripSheet"));
     go("#/");
-    undoable(i18n.t("Deleted {name}.", { name: trip.name }), () => { doc.trips = doc.trips.filter((t) => t !== trip); },
-      async () => { if (blob) await store.setCover(trip.id, blob); });
+    undoable(i18n.t("Deleted {name}.", { name: trip.name }), () => { V.doc.trips = V.doc.trips.filter((t) => t !== trip); },
+      async () => { if (blob) await V.store.setCover(trip.id, blob); });
   }
 
   // Duplicate trip: a copy that's yours alone, with what the sheet keeps.
@@ -2142,7 +2003,7 @@
     const f = $("dupForm");
     f.reset();
     delete f.dataset.busy;
-    const src = pub ? pub.doc : doc;
+    const src = pub ? pub.doc : V.doc;
     $("dupTitle").textContent = pub ? i18n.t("Copy {name} to my trips", { name: trip.name }) : i18n.t("Duplicate {name}", { name: trip.name });
     f.name.value = pub ? trip.name : i18n.t("{name} (copy)", { name: trip.name });
     const n = src.places.filter((p) => p.trip === trip.id).length;
@@ -2186,27 +2047,27 @@
     f.dataset.busy = "1";
     const pub = dupPub;
     const dates = f.dates.checked && !(pub && !pub.dates && !M.isDay(f.start.value));
-    const got = M.duplicateTrip(pub ? pub.doc : doc, trip, { name: f.name.value, start: f.start.value, locations: f.locations.checked, dates, attachments: f.attachments.checked }, SET.get().me);
+    const got = M.duplicateTrip(pub ? pub.doc : V.doc, trip, { name: f.name.value, start: f.start.value, locations: f.locations.checked, dates, attachments: f.attachments.checked }, SET.get().me);
     if (pub) SHARE.copiedPublished(pub.id, pub.host);
     // A cover photo and each file's bytes are copied on this device; a file
     // that hasn't come here yet stays behind.
-    const blob = got.trip.cover && !pub ? await store.cover(trip.id) : null;
-    if (got.trip.cover && blob) await store.setCover(got.trip.id, blob);
+    const blob = got.trip.cover && !pub ? await V.store.cover(trip.id) : null;
+    if (got.trip.cover && blob) await V.store.setCover(got.trip.id, blob);
     else if (got.trip.cover) { got.trip.cover = false; delete got.trip.coverAt; }
     const missing = new Set();
     for (const [from, to] of got.fileIds) {
-      const b = await store.file(from);
-      if (b) await store.setFile(to, b); else missing.add(to);
+      const b = await V.store.file(from);
+      if (b) await V.store.setFile(to, b); else missing.add(to);
     }
     const files = got.files.filter((x) => !missing.has(x.id));
     await closeSheet($("dupSheet"));
     undoable(missing.size ? i18n.tn(missing.size, "Made {name}. 1 file isn't on this device yet, so it stayed behind.", "Made {name}. {n} files aren't on this device yet, so they stayed behind.", { name: got.trip.name }) : i18n.t("Made {name}.", { name: got.trip.name }), () => {
-      doc.trips.push(got.trip);
-      doc.places.push(...got.places);
-      if (files.length) doc.files = (doc.files || []).concat(files);
+      V.doc.trips.push(got.trip);
+      V.doc.places.push(...got.places);
+      if (files.length) V.doc.files = (V.doc.files || []).concat(files);
     }, async () => {
-      await store.dropCover(got.trip.id);
-      for (const x of files) if (M.hasBytes(x)) await store.dropFile(x.id);
+      await V.store.dropCover(got.trip.id);
+      for (const x of files) if (M.hasBytes(x)) await V.store.dropFile(x.id);
     });
     go("#/trip/" + got.trip.id);
     locateDests(got.trip.id);
@@ -2349,9 +2210,9 @@
     const prov = SET.get().providers;
     const opts = { chain: SET.chain("search"), keys: { google: prov.google.key, maptiler: prov.maptiler.key }, near };
     try {
-      let got = await keyedSearch(q, opts);
+      let got = await V.keyedSearch(q, opts);
       // Nothing for the bare name: try it with the trip's first destination.
-      if (!got.results.length && dest && !q.toLowerCase().includes(dest.toLowerCase())) got = await keyedSearch(q + ", " + dest, opts);
+      if (!got.results.length && dest && !q.toLowerCase().includes(dest.toLowerCase())) got = await V.keyedSearch(q + ", " + dest, opts);
       if (me !== searching) return;
       const list = got.results;
       const via = SET.PROVIDERS[got.by] ? SET.PROVIDERS[got.by].name : got.by;
@@ -2391,6 +2252,7 @@
         onclick: () => { rating = rating === n ? 0 : n; paintRating(); } })));
     $("ratingClear").hidden = !rating;
   }
+  $("ratingClear").addEventListener("click", () => { rating = 0; paintRating(); });
   // Place or journey: one sheet, the fields of the other hidden (styles.css).
   function paintKind() {
     const f = $("placeForm");
@@ -2498,7 +2360,7 @@
     // One tap: the toast's Undo brings it back.
     if (place) $("placeDelete").onclick = () => {
       closeSheet($("placeSheet"));
-      undoable(i18n.t("Deleted {name}.", { name: place.name }), () => { doc.places = doc.places.filter((x) => x !== place); });
+      undoable(i18n.t("Deleted {name}.", { name: place.name }), () => { V.doc.places = V.doc.places.filter((x) => x !== place); });
     };
     openSheet($("placeSheet"), from);
   }
@@ -2516,7 +2378,7 @@
     const where = [got.address ? el("bdi", { text: got.address }) : null, got.address && from ? " · " : "", from].filter(Boolean);
     $("shareInWhat").replaceChildren(el("strong", { text: got.name || (got.maps ? i18n.t("A place on Google Maps") : i18n.t("A link")) }),
       where.length ? el("span.dim", {}, ...where) : null);
-    const trips = M.sortTrips(doc.trips, today()).filter((t) => mayEdit(t));
+    const trips = M.sortTrips(V.doc.trips, today()).filter((t) => mayEdit(t));
     // The trip under way, or else the next one, is the likely one.
     const likely = trips.find((t) => M.tripStatus(t, today()) === "now") || trips.find((t) => M.tripStatus(t, today()) === "upcoming");
     $("shareInTrips").replaceChildren(...trips.map((t) =>
@@ -2619,8 +2481,8 @@
     const link = !editingPlace && shareLink;
     shareLink = null;
     if (!editingPlace) undoable(i18n.t("Added {name}.", { name: p.name }), () => {
-      doc.places.push(p);
-      if (link) doc.files = (doc.files || []).concat(M.sanitizeFile({ id: M.newId(), trip: placeTrip.id, kind: "link", url: link.url,
+      V.doc.places.push(p);
+      if (link) V.doc.files = (V.doc.files || []).concat(M.sanitizeFile({ id: M.newId(), trip: placeTrip.id, kind: "link", url: link.url,
         name: link.maps ? "Google Maps" : M.linkHost(link.url), place: p.id, createdAt: stamp, updatedAt: stamp }));
     });
     else if (!same(p, JSON.parse(raw))) save();
@@ -3042,7 +2904,7 @@
     const c = from.getBoundingClientRect();
     window.Keel.place.menu(box, c);
     box.dataset.y = String(scrollTop());
-    motion.dropIn(box, c);
+    window.Tripboard.motion.dropIn(box, c);
     box.querySelector("button").focus({ preventScroll: true });
   }
   document.addEventListener("pointerdown", (e) => { if (filterBox && !filterBox.contains(e.target) && !e.target.closest(".filter-pick")) closeFilterMenu(); }, true);
@@ -3077,9 +2939,9 @@
     if (mapFailed) { mapMessage(mapFailed); return; }
     const first = !TM.ready;
     let got;
-    try { got = await TM.open($("map"), { chain: SET.chain("map"), providers: SET.get().providers }); noteKeys(got); }
+    try { got = await TM.open($("map"), { chain: SET.chain("map"), providers: SET.get().providers }); V.noteKeys(got); }
     catch (e) {
-      noteKeys(e);
+      V.noteKeys(e);
       window.Keel.errlog.note("map", String(e));
       mapFailed = navigator.onLine === false ? i18n.t("The map needs a connection the first time it opens.")
         : i18n.t("The map couldn't load. {why}", { why: e.skipped && e.skipped.length ? e.message : i18n.t("Check the connection and try again.") });
@@ -3105,7 +2967,7 @@
     if (shown && !pins.includes(shown)) pins.push(shown);
     TM.places(pins, moving ? moving.id : view.sel, new Map(route.map((p, i) => [p.id, i + 1])));
     TM.drag(moving && moving.lat != null ? moving.id : null, (at) => {
-      const p = doc.places.find((x) => x.id === view.pick);
+      const p = V.doc.places.find((x) => x.id === view.pick);
       if (p) repin(p, at);
     });
     TM.route(route);
@@ -3136,14 +2998,14 @@
   };
   TM.onFocus = (id) => {
     if (view.pick) return;
-    const p = doc.places.find((x) => x.id === id);
+    const p = V.doc.places.find((x) => x.id === id);
     view.sel = id;
     render();
     if (p) TM.focus(p);
   };
   TM.onTap = ({ lat, lng }) => {
     if (view.pick) {
-      const p = doc.places.find((x) => x.id === view.pick);
+      const p = V.doc.places.find((x) => x.id === view.pick);
       if (p) repin(p, { lat, lng });
       else { view.pick = null; render(); }
       return;
@@ -3307,7 +3169,7 @@
   async function refreshGoogle() {
     if (refreshing || navigator.onLine === false) return;
     // A journey's arrival from Google is kept the same way, by its to* fields.
-    const due = M.staleGoogle(doc.places, today()).map((p) => [p, ""]).concat(M.staleGoogleTo(doc.places, today()).map((p) => [p, "to"])).slice(0, 50);
+    const due = M.staleGoogle(V.doc.places, today()).map((p) => [p, ""]).concat(M.staleGoogleTo(V.doc.places, today()).map((p) => [p, "to"])).slice(0, 50);
     if (!due.length) return;
     refreshing = true;
     const key = SET.ready("google") ? SET.get().providers.google.key : "";
@@ -3328,983 +3190,6 @@
   }
   SET.onChange(() => setTimeout(refreshGoogle, 500));
   window.addEventListener("online", () => refreshGoogle());
-
-  // ---------- Backup files ----------
-  const toDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
-  function fromDataUrl(url) {
-    const [head, b64] = String(url).split(",");
-    const type = (/^data:([^;]+)/.exec(head) || [])[1] || "image/jpeg";
-    const bin = atob(b64 || "");
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type });
-  }
-  const fileName = (s) => (s.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "trips");
-  // A backup: the trips with their covers and files, as data addresses.
-  async function backupData(tripIds, room = Infinity) {
-    const data = M.backupOf(doc, tripIds);
-    const put = (into, id, url) => { if (url.length <= room) { into[id] = url; room -= url.length; } };
-    for (const t of data.trips) {
-      const blob = t.cover ? await store.cover(t.id) : null;
-      if (blob) put(data.covers, t.id, await toDataUrl(blob));
-    }
-    for (const f of data.files.filter(M.hasBytes)) {
-      const blob = await store.file(f.id);
-      if (blob && blob.size < room) put(data.blobs, f.id, await toDataUrl(blob.type ? blob : new Blob([blob], { type: f.type })));
-    }
-    return data;
-  }
-
-  // The phone's Google backup (Android, keel's phonebackup.js): Android takes
-  // one file of ours, written as the app is left, and a new phone starts from
-  // it. The trips as in a backup, and Settings without its keys and tokens.
-  // Google keeps 25 MB per app and nothing past that, so files go in only
-  // while there's room; without one, its row says it isn't on this device.
-  const PHONE_ROOM = 15e6;
-  let phoneSeen = "";
-  async function phoneCopy() {
-    // Nothing here and nothing deleted: a copy of that would replace a good one.
-    if (!doc.trips.length && !Object.keys(doc.deleted || {}).length) return null;
-    const settings = SET.forBackup(), seen = JSON.stringify([doc, settings]);
-    if (seen === phoneSeen) return null;
-    const { exportedAt, ...data } = await backupData(null, PHONE_ROOM);
-    phoneSeen = seen;
-    return { ...data, settings };
-  }
-  async function startPhoneBackup() {
-    const G = window.Keel.phoneBackup.create({ key: "tripboard.phoneBackup", read: phoneCopy });
-    if (!G.on) return;
-    // With trips or sync here already, what's here is the newer.
-    if (!doc.trips.length && !(SYNC && SYNC.connected())) {
-      const got = await G.find();
-      if (got) {
-        SET.takeBackup(got.settings);
-        if (got.trips && got.trips.length && !(await restoreData(got))) return;
-      }
-    }
-    if (doc.trips.length || (SYNC && SYNC.connected())) G.done();
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") G.save(); });
-  }
-  async function saveBackup(tripIds) {
-    const data = await backupData(tripIds);
-    const name = (data.trips.length === 1 ? fileName(data.trips[0].name) : "tripboard") + "-" + today() + ".json";
-    await saveOut(name, JSON.stringify(data, null, 1), "application/json");
-  }
-  async function restoreBackup(file) {
-    let data;
-    try { data = JSON.parse(await file.text()); }
-    catch (e) { toast(i18n.t("That file isn't a Tripboard backup.")); return; }
-    await restoreData(data);
-  }
-  // Adds the backup's trips here, and replaces a trip that's already here;
-  // Undo takes it back.
-  async function restoreData(data) {
-    let r;
-    try { r = M.mergeBackup(doc, data); }
-    catch (e) { toast(e.message); return false; }
-    for (const id of r.ids) {
-      const url = data.covers && data.covers[id];
-      if (url) { await store.setCover(id, fromDataUrl(url)); if (covers.get(id)) URL.revokeObjectURL(covers.get(id)); covers.delete(id); }
-      const t = r.doc.trips.find((x) => x.id === id);
-      if (t && t.cover) t.coverAt = new Date().toISOString();
-    }
-    for (const f of r.doc.files || []) {
-      const url = data.blobs && data.blobs[f.id];
-      if (url && r.ids.includes(f.trip)) { await store.setFile(f.id, fromDataUrl(url)); haveFiles.add(f.id); }
-    }
-    const n = r.added + r.replaced;
-    undoable((r.replaced ? i18n.tn(n, "Restored 1 trip ({replaced} replaced).", "Restored {n} trips ({replaced} replaced).", { replaced: r.replaced }) : i18n.tn(n, "Restored 1 trip.", "Restored {n} trips.")), () => { doc = r.doc; });
-    return true;
-  }
-
-  // ---------- Settings ----------
-  const STEPS = {
-    google: [
-      [i18n.t("Make a project in Google Cloud and turn on billing. Google asks for it even inside the free monthly allowance."), "https://console.cloud.google.com/projectcreate"],
-      [i18n.t("Turn on Places API (New), for Find by name."), "https://console.cloud.google.com/apis/library/places.googleapis.com"],
-      [i18n.t("Turn on Map Tiles API, for Google's map."), "https://console.cloud.google.com/apis/library/tile.googleapis.com"],
-      [i18n.t("Create an API key. Restrict it to those two APIs, and to this site: {site}", { site: location.origin + "/*" }), "https://console.cloud.google.com/apis/credentials"],
-      [i18n.t("Set a budget under Billing › Budgets & caps for this project, with a spend cap of a small real amount (not 0, or Maps stops at once) and email alerts, so a leaked key can't run up a bill."), "https://console.cloud.google.com/billing/budgets"],
-      [i18n.t("Paste the key into Key, above, and press Test.")],
-    ],
-    maptiler: [
-      [i18n.t("Sign up for a free MapTiler account."), "https://cloud.maptiler.com/auth/widget?mode=register"],
-      [i18n.t("Copy a key from API keys, and restrict it to this site: {site}", { site: location.origin }), "https://cloud.maptiler.com/account/keys/"],
-      [i18n.t("Paste the key into Key, above, and press Test.")],
-    ],
-  };
-  const SERVICES = [["map", i18n.t("Map")], ["search", i18n.t("Find by name")]];
-
-  const P_ICON = { openfreemap: "layers", osm: "globe", google: "key", maptiler: "mountain" };
-  const S_ICON = { map: "map", search: "search" };
-  const svcName = (svc) => SERVICES.find(([s]) => s === svc)[1];
-
-  // A map or search run tells each key how it went: refused, or worked.
-  function noteKeys(r) {
-    if (!r) return;
-    for (const x of r.skipped || []) if (x.refused) SET.setCheck(x.id, false);
-    if (r.by) SET.setCheck(r.by, true);
-  }
-  function keyedSearch(q, o) { return PL.search(q, o).then((r) => { noteKeys(r); return r; }, (e) => { noteKeys(e); throw e; }); }
-
-  // A line under each row: what it's set to, or what needs you.
-  function serviceStatus(svc, cfg) {
-    const main = cfg[svc].main, fb = cfg[svc].fallback, name = (id) => SET.PROVIDERS[id].name;
-    if (!SET.ready(main)) return { text: name(main) + " needs a key" + (fb ? ", so " + name(fb) + " is used" : ""), tone: "warn" };
-    return { text: name(main) + (fb ? ", then " + name(fb) : "") };
-  }
-  function providerStatus(id) {
-    const P = SET.PROVIDERS[id];
-    if (!P.key) return { text: i18n.t("Free, no key") };
-    return SET.ready(id) ? { text: i18n.t("Key set") } : { text: i18n.t("Needs a key") };
-  }
-
-  function srow(href, ico, title, status) {
-    return el("a.srow", { href },
-      el("span.srow-ic", {}, icon(ico)),
-      el("span.srow-text", {}, el("span.srow-title", { text: title }), status ? el("span.srow-status", { text: status.text, "data-tone": status.tone || "" }) : null),
-      el("span.srow-chev", { "aria-hidden": "true", text: "›" }));
-  }
-  const sgroup = (label, rows) => el("section.sgroup", {}, el("h2.sgroup-label", { text: label }), el("div.sgroup-card", {}, rows));
-
-  // Everything search can find: each page, and what's on it.
-  function settingsIndex() {
-    const out = [
-      { ico: "palette", title: i18n.t("Display"), where: i18n.t("Settings"), href: "#/settings/appearance", words: "appearance theme dark light system mode colours" },
-      { ico: "globe", title: i18n.t("Language"), where: i18n.t("Display"), href: "#/settings/appearance", words: "language english hebrew rtl right to left שפה עברית אנגלית" },
-      { ico: "cloudSun", title: i18n.t("Temperature"), where: i18n.t("Display"), href: "#/settings/appearance", words: "temperature celsius fahrenheit units degrees" },
-      { ico: "clock", title: i18n.t("Clock"), where: i18n.t("Display"), href: "#/settings/appearance", words: "clock time 12 24 hour am pm format" },
-      { ico: "calendar", title: i18n.t("Dates"), where: i18n.t("Display"), href: "#/settings/appearance", words: "dates date format order day month" },
-      { ico: "tag", title: i18n.t("Categories"), where: i18n.t("Settings"), href: "#/settings/categories", words: "categories category kinds types places add rename remove order sights food stays" },
-      { ico: "plug", title: i18n.t("Services"), where: i18n.t("Settings"), href: "#/settings/services", words: "connections providers map search keys google maptiler openstreetmap openfreemap" },
-      { ico: "map", title: i18n.t("Map"), where: i18n.t("Services"), href: "#/settings/map", words: "map tiles use fallback if it fails provider" },
-      { ico: "search", title: i18n.t("Find by name"), where: i18n.t("Services"), href: "#/settings/search", words: "search find places geocoding use fallback if it fails provider" },
-      { ico: "cloudSun", title: i18n.t("Weather"), where: i18n.t("Services"), href: "#/settings/weather", words: "weather forecast rain open-meteo sunrise sunset" },
-      { ico: "key", title: i18n.t("AI tools"), where: i18n.t("Services"), href: "#/settings/ai", words: "ai chat claude chatgpt mcp cli connector delete deleting allow permission" },
-      { ico: "users", title: i18n.t("Sharing"), where: i18n.t("Settings"), href: "#/settings/sharing", words: "you name me profile person shared trips paid by who" },
-      { ico: "users", title: i18n.t("Sharing server"), where: i18n.t("Sharing"), href: "#/settings/server", words: "sharing server own self host cloudflare worker deploy address invite" },
-      { ico: "database", title: i18n.t("Data"), where: i18n.t("Settings"), href: "#/settings/data", words: "data sync backup storage" },
-      { ico: "refresh", title: i18n.t("GitHub sync"), where: i18n.t("Data"), href: "#/settings/data", words: "sync devices github repo token connect disconnect backup cloud phone computer" },
-      ...(driveOn() ? [{ ico: "cloud", title: i18n.t("Google Drive"), where: i18n.t("Data"), href: "#/settings/drive", words: "drive google backup backups restore automatic cloud copy" }] : []),
-      { ico: "database", title: i18n.t("Storage and backup"), where: i18n.t("Data"), href: "#/settings/data", words: "storage space used trips places photos covers persistent keep safe delete browser backup restore file export import save json" },
-      { ico: "info", title: i18n.t("About"), where: i18n.t("Settings"), href: "#/settings/about", words: "version credits licences privacy" },
-      { ico: "list", title: i18n.t("Changelog"), where: i18n.t("About"), href: "#/settings/changelog", words: "changelog changes what's new whats new versions releases unreleased" },
-      ...(window.Tripboard.channels() ? [{ ico: "refresh", title: i18n.t("Updates"), where: i18n.t("About"), href: "#/settings/about", words: "updates unreleased builds channel releases newest" }] : []),
-    ];
-    for (const [id, P] of Object.entries(SET.PROVIDERS)) {
-      const href = "#/settings/p/" + id;
-      out.push({ ico: P_ICON[id], title: P.name, where: i18n.t("Services"), href, words: P.services.map(svcName).join(" ") });
-      if (P.key) out.push({ ico: P_ICON[id], title: i18n.t("Key"), where: P.name, href, words: "api key paste test remove how to get a key" });
-      for (const [opt, choices] of Object.entries(P.options || {})) {
-        out.push({ ico: P_ICON[id], title: opt === "mapType" ? i18n.t("Map type") : i18n.t("Style"), where: P.name, href, words: choices.map((c) => c[1]).join(" ") });
-      }
-    }
-    out.push({ ico: "key", title: i18n.t("Sync keys"), where: i18n.t("Services"), href: "#/settings/services", words: "sync keys api key github devices share keys.json" });
-    return out;
-  }
-  function searchSettings(q) {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return settingsIndex().filter((e) => {
-      const hay = (e.title + " " + e.where + " " + e.words).toLowerCase();
-      return words.every((w) => hay.includes(w));
-    }).sort((a, b) => (a.title.toLowerCase().startsWith(words[0]) ? 0 : 1) - (b.title.toLowerCase().startsWith(words[0]) ? 0 : 1));
-  }
-
-  // Settings' pages, and the page each one steps back to.
-  const SETTINGS_PARENT = { map: "services", search: "services", p: "services", weather: "services", ai: "services",
-    server: "sharing", drive: "data", changelog: "about" };
-  const settingsParent = (page) => SETTINGS_PARENT[String(page).split("/")[0]] || "";
-
-  // On a computer Settings has two panes: its list (and search) on one side,
-  // the page open on the other, Display when none is.
-  const SETTINGS_SECTION = { display: "appearance", you: "sharing", sync: "data", storage: "data" };
-  function renderSettings(main, page) {
-    if (!DESK.matches) return settingsPage(main, page) || settingsHome(main);
-    const open = page || "appearance";
-    const top = settingsParent(open) || SETTINGS_SECTION[open] || open.split("/")[0];
-    const nav = el("nav.settings-nav", { "aria-label": i18n.t("Settings") }), pane = el("div.settings-pane");
-    main.append(nav, pane);
-    settingsHome(nav);
-    for (const a of nav.querySelectorAll(".sgroup > .sgroup-card > .srow")) {
-      if (a.getAttribute("href") === "#/settings/" + top) a.setAttribute("aria-current", "page");
-    }
-    if (!settingsPage(pane, open)) settingsPage(pane, "appearance");
-  }
-  function settingsPage(main, page) {
-    if (page === "map" || page === "search") return (renderService(main, page), true);
-    if (page === "services") return (renderServices(main), true);
-    if (page === "drive") return (renderDrive(main), true);
-    if (page === "you" || page === "sharing") return (renderSharing(main), true);
-    if (page === "data" || page === "sync" || page === "storage") return (renderData(main), true);
-    if (page === "categories") return (renderCategories(main), true);
-    if (page === "appearance" || page === "display") return (renderAppearance(main), true);
-    if (page === "about") return (renderAbout(main), true);
-    if (page === "changelog") return (renderChangelog(main), true);
-    if (page === "weather") return (renderWeather(main), true);
-    if (page === "server") return (renderServer(main), true);
-    if (page === "ai") return (renderAi(main), true);
-    const pm = /^p\/(\w+)$/.exec(page || "");
-    if (pm && SET.PROVIDERS[pm[1]]) return (renderProvider(main, pm[1]), true);
-    return false;
-  }
-  function settingsHome(main) {
-    $("title").textContent = i18n.t("Settings");
-    const cfg = SET.get();
-    const input = el("input", { type: "search", placeholder: i18n.t("Search settings"), "aria-label": i18n.t("Search settings"), autocomplete: "off", spellcheck: false, value: view.settingsQ || "" });
-    const results = el("div.settings-results");
-    const needs = SERVICES.map(([svc]) => serviceStatus(svc, cfg)).find((st) => st.tone === "warn");
-    const home = el("div.sgroup", {}, el("div.sgroup-card", {},
-      srow("#/settings/appearance", "palette", i18n.t("Display"), { text: i18n.t("Theme, language, temperature and clock") }),
-      srow("#/settings/categories", "tag", i18n.t("Categories"), { text: cats().map(([, n]) => n).slice(0, 4).join(", ") + (cats().length > 4 ? "…" : "") }),
-      srow("#/settings/services", "plug", i18n.t("Services"), needs || { text: i18n.t("Map, search, weather and AI tools") }),
-      srow("#/settings/sharing", "users", i18n.t("Sharing"), { text: i18n.join([cfg.me.name || i18n.t("No name yet"), SHARE.server() === SHARE.DEFAULT ? i18n.t("Tripboard's server") : SHARE.host(SHARE.server())]) }),
-      srow("#/settings/data", "database", i18n.t("Data"), dataSummary()),
-      srow("#/settings/about", "info", i18n.t("About"), { text: i18n.t("Version {version} · credits", { version: window.Tripboard.version }) })));
-    const paint = () => {
-      const q = input.value.trim();
-      view.settingsQ = input.value;
-      home.hidden = !!q;
-      results.hidden = !q;
-      if (!q) return;
-      const hits = searchSettings(q);
-      results.replaceChildren(sgroup(hits.length ? i18n.tn(hits.length, "1 result", "{n} results") : i18n.t("No results"),
-        hits.length ? hits.map((h) => srow(h.href, h.ico, h.title, { text: h.where }))
-          : [el("p.srow-empty", { text: i18n.t("Nothing matches. Try “key”, “dark” or “fallback”.") })]));
-    };
-    input.addEventListener("input", paint);
-    main.append(el("label.settings-search", {}, icon("search"), input), results, home);
-    paint();
-  }
-
-  // The map and search providers: which each service uses, then each one's setup.
-  function renderServices(main) {
-    $("title").textContent = i18n.t("Services");
-    const cfg = SET.get();
-    main.append(el("p.dim.hint.page-hint", { text: i18n.t("What Tripboard uses from outside this device: the map, place search, the weather and AI tools. For the map and search, pick one provider and one to fall back on.") }),
-      sgroup(i18n.t("Use"), SERVICES.map(([svc, title]) => srow("#/settings/" + svc, S_ICON[svc], title, serviceStatus(svc, cfg))).concat(
-        srow("#/settings/weather", "cloudSun", i18n.t("Weather"), { text: wxOn() ? i18n.t("On, from Open-Meteo") : i18n.t("Off") }),
-        srow("#/settings/ai", "key", i18n.t("AI tools"), { text: cfg.ai.deleting ? i18n.t("Can delete") : i18n.t("Can't delete") }))),
-      sgroup(i18n.t("Providers"), Object.entries(SET.PROVIDERS).map(([id, P]) => srow("#/settings/p/" + id, P_ICON[id], P.name, providerStatus(id)))),
-      keySyncPanel());
-  }
-  // Sync keys: the Google and MapTiler keys in the sync repo's keys.json.
-  function keySyncPanel() {
-    const on = SET.get().keySync.on, linked = SYNC && SYNC.connected();
-    return el("section.panel", {},
-      el("fieldset.field", {}, el("legend", { text: i18n.t("Sync keys") }),
-        el("div.seg", { role: "radiogroup" }, [["off", i18n.t("Off")], ["on", i18n.t("On")]].map(([id, label]) => el("button", { type: "button", role: "radio", "aria-checked": String((on ? "on" : "off") === id), text: label,
-          onclick: () => { if ((id === "on") === on) return; SET.setKeySync(id === "on"); if (linked) SYNC.soon(); render(); } })))),
-      el("p.hint.dim", { text: i18n.t("On, your Google and MapTiler keys go to your GitHub sync repo (keys.json), so your other devices get them, and a key you change or remove changes everywhere. Anything that can read that repo can read them, and its history keeps old keys: if one leaks, make a new one. Tripboard's AI tools never read it.") }),
-      on && !linked ? el("p.hint", { "data-tone": "warn", text: i18n.t("GitHub sync is off, so keys stay on this device until it's on.") }) : null);
-  }
-
-  const THEMES = [["system", i18n.t("Same as this device")], ["light", i18n.t("Light")], ["dark", i18n.t("Dark")]];
-  // Display: how things look and read on this device.
-  function renderAppearance(main) {
-    $("title").textContent = i18n.t("Display");
-    const dp = SET.get().display;
-    const seg = (legend, opts, cur, pick) => el("fieldset.field", {}, el("legend", { text: legend }),
-      el("div.seg", { role: "radiogroup" }, opts.map(([id, label]) => el("button", { type: "button", role: "radio", dir: "auto", "aria-checked": String(cur === id), text: label, onclick: () => { pick(id); render(); } }))));
-    const at = new Date(2026, 10, 21, 13, 0);
-    const sample = (opts, lang) => new Intl.DateTimeFormat(lang || i18n.lang, opts).format(at);
-    const cur = SET.get().appearance.theme;
-    main.append(el("section.panel", {}, el("fieldset.field", {}, el("legend", { text: i18n.t("Theme") }),
-      el("div.seg", { role: "radiogroup" }, THEMES.map(([id, label]) => el("button", { type: "button", role: "radio", "aria-checked": String(cur === id), text: id === "system" ? i18n.t("System") : label,
-        onclick: () => { SET.setTheme(id); render(); } })))),
-      el("fieldset.field", {}, el("legend", { text: i18n.t("Language") }),
-        el("div.seg", { role: "radiogroup" }, [["", i18n.t("System")], ...i18n.list().map((l) => [l.code, l.name])].map(([code, label]) => el("button", { type: "button", role: "radio", "aria-checked": String((i18n.choice || "") === code), text: label,
-          onclick: () => { if (i18n.set(code)) location.reload(); } })))),
-      seg(i18n.t("Temperature"), [["c", "°C"], ["f", "°F"]], wxUnit(), (id) => SET.setWeather({ unit: id })),
-      seg(i18n.t("Clock"), [["", i18n.t("System")], ["12", sample({ hour: "numeric", minute: "2-digit", hour12: true })], ["24", sample({ hour: "2-digit", minute: "2-digit", hour12: false })]], dp.clock, (id) => SET.setDisplay({ clock: id })),
-      i18n.lang === "en" ? seg(i18n.t("Dates"), [["", i18n.t("System")], ["md", sample({ day: "numeric", month: "short" }, "en-US")], ["dm", sample({ day: "numeric", month: "short" }, "en-GB")]], dp.dates, (id) => SET.setDisplay({ dates: id })) : null));
-  }
-
-  // Storage and backup, on the Data page.
-  function storageParts() {
-    const trips = doc.trips.length, places = doc.places.length, covers = doc.trips.filter((t) => t.cover).length, files = (doc.files || []).length;
-    const used = el("p.hint.dim", { text: i18n.t("Working it out…") });
-    const keep = el("p.hint.dim");
-    const keepBtn = el("button.btn", { type: "button", text: i18n.t("Keep my trips safe"), hidden: true });
-    const S = navigator.storage;
-    (async () => {
-      if (S && S.estimate) {
-        try { const e = await S.estimate(); used.textContent = (e.quota ? i18n.t("About {mb} used, of {quota} this browser allows.", { mb: mb(e.usage), quota: mb(e.quota) }) : i18n.t("About {mb} used.", { mb: mb(e.usage) })); }
-        catch (err) { used.textContent = ""; }
-      } else used.textContent = "";
-      const persisted = S && S.persisted ? await S.persisted().catch(() => false) : false;
-      keep.textContent = persisted ? i18n.t("The browser won't clear Tripboard's data to free up space.")
-        : i18n.t("The browser may clear Tripboard's data when the device runs short of space. Asking it to keep the data stops that.");
-      keepBtn.hidden = persisted || !(S && S.persist);
-      keepBtn.onclick = async () => {
-        const ok = await S.persist().catch(() => false);
-        if (ok) render(); else keep.textContent = i18n.t("The browser said no. Installing Tripboard (Add to Home screen) usually lets it keep the data.");
-      };
-    })();
-    return [el("section.panel", {},
-      el("p", { text: i18n.join([i18n.tn(trips, "1 trip", "{n} trips"), i18n.tn(places, "1 place", "{n} places"), i18n.tn(covers, "1 cover photo", "{n} cover photos"), i18n.tn(files, "1 file", "{n} files")]) + "." }),
-      used, keep, el("div.loc-actions", {}, keepBtn)),
-    el("section.panel", {}, el("h2", { text: i18n.t("Backup") }),
-      el("p.hint.dim", { text: i18n.t("A file with your trips, places, expenses, cover photos and files. Restoring it adds its trips here, and replaces a trip that's already here.") }),
-      el("div.loc-actions", {},
-        el("button.btn", { type: "button", text: i18n.t("Save a backup"), disabled: !trips, onclick: () => saveBackup() }),
-        el("label.btn.quiet", {}, i18n.t("Restore from a file"), el("input.visually-hidden", { type: "file", accept: ".json,application/json",
-          onchange: (e) => { const f = e.target.files && e.target.files[0]; if (f) restoreBackup(f); e.target.value = ""; } }))))];
-  }
-  const mb = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + " GB" : Math.max(0.1, bytes / 1e6).toFixed(1) + " MB");
-
-  function renderService(main, svc) {
-    $("title").textContent = svcName(svc);
-    const cfg = SET.get();
-    const ids = Object.keys(SET.PROVIDERS).filter((id) => SET.PROVIDERS[id].services.includes(svc));
-    const label = (id) => SET.PROVIDERS[id].name + (SET.ready(id) ? "" : " (needs a key)");
-    const mainSel = el("select", { onchange: (e) => { SET.setService(svc, { main: e.target.value }); render(); } },
-      ids.map((id) => el("option", { value: id, text: label(id), selected: cfg[svc].main === id })));
-    const fbSel = el("select", { onchange: (e) => { SET.setService(svc, { fallback: e.target.value }); render(); } },
-      el("option", { value: "", text: i18n.t("None"), selected: !cfg[svc].fallback }),
-      ids.filter((id) => id !== cfg[svc].main).map((id) => el("option", { value: id, text: label(id), selected: cfg[svc].fallback === id })));
-    const st = serviceStatus(svc, cfg);
-    main.append(el("section.panel", {},
-      el("label.field", {}, i18n.t("Use"), mainSel),
-      el("label.field", {}, i18n.t("If it fails, use"), fbSel),
-      st.tone === "warn" ? el("p.hint.warn", { text: st.text + "." }) : null,
-      el("p.hint.dim", { text: svc === "map" ? i18n.t("If the first can't answer (no key, a refused key, a used-up quota), the second is used and the map says why.") : i18n.t("If the first can't answer (no key, a refused key, a used-up quota), the second is used and the search says why.") })),
-      sgroup(i18n.t("Set up"), ids.map((id) => srow("#/settings/p/" + id, P_ICON[id], SET.PROVIDERS[id].name, providerStatus(id)))));
-  }
-
-  // "Key", with how it last went: a dot and a word, once there's a key.
-  const KEY_STATE = { unchecked: () => i18n.t("not checked yet"), ok: () => i18n.t("works"), refused: () => i18n.t("refused") };
-  function keyLabel(id) {
-    const st = SET.keyState(id);
-    if (st === "none") return el("span.key-label", { text: i18n.t("Key") });
-    return el("span.key-label", { "data-state": st }, el("span.key-dot", { "aria-hidden": "true" }), i18n.t("Key") + " · " + KEY_STATE[st]());
-  }
-
-  function renderProvider(main, id) {
-    const P = SET.PROVIDERS[id], conf = SET.get().providers[id];
-    $("title").textContent = P.name;
-    const status = el("p.hint", { role: "status" });
-    const kids = [el("p.dim", { text: P.note }), el("p.hint.dim", { text: i18n.t("Used for: {join}.", { join: P.services.map(svcName).join(", ") }) })];
-    for (const [opt, choices] of Object.entries(P.options || {})) {
-      kids.push(el("label.field", {}, opt === "mapType" ? i18n.t("Map type") : i18n.t("Style"),
-        el("select", { onchange: (e) => SET.setProvider(id, { [opt]: e.target.value }) },
-          choices.map(([v, t]) => el("option", { value: v, text: t, selected: conf[opt] === v })))));
-    }
-    if (P.key) {
-      const input = el("input", { type: "password", value: conf.key || "", autocomplete: "off", spellcheck: false, placeholder: i18n.t("Paste your key"),
-        onchange: (e) => { SET.setProvider(id, { key: e.target.value.trim() }); render(); } });
-      const eye = el("button.key-eye", { type: "button", "aria-label": i18n.t("Show key"), "aria-pressed": "false", onclick: () => {
-        const show = input.type === "password";
-        input.type = show ? "text" : "password";
-        eye.setAttribute("aria-pressed", String(show));
-        eye.setAttribute("aria-label", show ? i18n.t("Hide key") : i18n.t("Show key"));
-        eye.replaceChildren(icon(show ? "eyeOff" : "eye"));
-      } }, icon("eye"));
-      kids.push(el("label.field", {}, keyLabel(id), el("span.key-wrap", {}, input, eye)),
-        el("div.loc-actions", {},
-          el("button.btn", { type: "button", text: i18n.t("Test"), onclick: () => testProvider(id, status) }),
-          conf.key ? el("button.btn.danger", { type: "button", text: i18n.t("Remove key"), onclick: () => { SET.setProvider(id, { key: "" }); render(); } }) : null),
-        status);
-    } else {
-      kids.push(el("div.loc-actions", {}, el("button.btn", { type: "button", text: i18n.t("Test"), onclick: () => testProvider(id, status) })), status);
-    }
-    main.append(el("section.panel", {}, kids));
-    if (STEPS[id]) main.append(el("section.panel", {}, el("h2", { text: i18n.t("How to get a key") }),
-      el("ol.steps", {}, STEPS[id].map(([t, href]) => el("li", {}, t, href ? [" ", el("a", { href, target: "_blank", rel: "noopener noreferrer", text: i18n.t("Open") })] : null)))));
-    if (P.key) main.append(el("p.dim.hint", { text: SET.get().keySync.on
-      ? i18n.t("Sync keys is on: the key is also in your GitHub sync repo, so your other devices get it. It's sent only to {name} when it's used.", { name: P.name })
-      : i18n.t("The key is kept in this browser only, and sent only to {name} when it's used.", { name: P.name }) }));
-  }
-
-  // Sharing server: Tripboard's, or one the person runs (server/README.md).
-  // A new address works after a reload, once sw.js adds it to the CSP.
-  const SERVER_GUIDE = "https://github.com/danielnoam/Tripboard/blob/main/server/README.md";
-  function renderServer(main) {
-    $("title").textContent = i18n.t("Sharing server");
-    const saved = SHARE.server() === SHARE.DEFAULT ? null : SHARE.server();
-    const own = view.ownServer !== undefined ? view.ownServer : !!saved;
-    const seg = el("fieldset.field", {}, el("legend", { text: i18n.t("Server") }),
-      el("div.seg", { role: "radiogroup" }, [["main", i18n.t("Tripboard's")], ["own", i18n.t("Your own")]].map(([id, label]) =>
-        el("button", { type: "button", role: "radio", "aria-checked": String((own ? "own" : "main") === id), text: label, onclick: async () => {
-          view.ownServer = id === "own";
-          if (id === "main" && saved) await SHARE.setServer(null);
-          render();
-        } }))));
-    const kids = [seg];
-    if (own) {
-      const input = el("input", { type: "url", inputmode: "url", value: saved || "", placeholder: "https://tripboard.you.workers.dev", autocomplete: "off", spellcheck: false, "aria-label": i18n.t("Server address") });
-      const status = el("p.hint");
-      const use = el("button.btn.primary", { type: "button", text: i18n.t("Use this server"), onclick: async () => {
-        if (!SHARE.canUseOwn()) { toast(i18n.t("Your own server works in the web app for now.")); return; }
-        try {
-          const r = await SHARE.setServer(input.value);
-          if (r.reload) { toast(i18n.t("Opening Tripboard again to reach it…")); setTimeout(() => location.reload(), 600); return; }
-          render();
-        } catch (e) { toast(e.message); }
-      } });
-      const same = () => saved && SHARE.origin(input.value) === saved && SHARE.allowed(saved);
-      use.hidden = same();
-      input.addEventListener("input", () => { use.hidden = same(); });
-      kids.push(el("label.field", {}, i18n.t("Server address"), input), status, use);
-      if (saved && !SHARE.allowed(saved)) status.textContent = i18n.t("Open Tripboard again to reach it.");
-      else if (saved) {
-        status.textContent = i18n.t("Checking…");
-        SHARE.check(saved).then((ok) => { status.textContent = ok ? i18n.t("✓ Reached it: a Tripboard sharing server.") : i18n.t("Couldn't reach a Tripboard sharing server there. Check the address, and that the server is deployed."); });
-      }
-      kids.push(el("p.hint.dim", { text: i18n.t("Trips you share from now on, and Google Maps list links, go to this server. A new address needs Tripboard to open again once. Trips you already share stay on the server they started on.") }));
-    } else {
-      kids.push(el("p.hint.dim", { text: i18n.t("Shared trips and Google Maps list links go to Tripboard's server, which its maker runs on Cloudflare. Whoever runs a server can read the trips shared through it.") }));
-    }
-    main.append(el("section.panel", {}, kids),
-      el("section.panel", {}, el("h2", { text: i18n.t("Run your own") }),
-        el("p.hint.dim", { text: i18n.t("It takes free GitHub and Cloudflare accounts and about 15 minutes: copy Tripboard on GitHub, and its setup makes the server and its database. Then paste the server's address here. People you invite join your trips through your server.") }),
-        el("a.btn", { href: SERVER_GUIDE, target: "_blank", rel: "noopener noreferrer", text: i18n.t("How to set it up") })));
-  }
-
-  // Weather: on or off on this device, and °C or °F.
-  function renderWeather(main) {
-    $("title").textContent = i18n.t("Weather");
-    const w = SET.get().weather;
-    const seg = (legend, opts, cur, pick) => el("fieldset.field", {}, el("legend", { text: legend }),
-      el("div.seg", { role: "radiogroup" }, opts.map(([id, label]) => el("button", { type: "button", role: "radio", "aria-checked": String(cur === id), text: label, onclick: () => { pick(id); render(); } }))));
-    main.append(el("section.panel", {},
-      seg(i18n.t("Show the weather"), [["on", i18n.t("On")], ["off", i18n.t("Off")]], w.on ? "on" : "off", (id) => { SET.setWeather({ on: id === "on" }); if (id === "off") try { localStorage.removeItem(WX_KEY); } catch (e) { /* private window */ } }),
-      el("p.hint.dim", { text: i18n.t("°C or °F is in Settings › Display.") }),
-      el("p.hint.dim", { text: i18n.t("The forecast for each day of a trip, on Today and on the Plan's days, up to 16 days ahead. It comes from Open-Meteo, a free weather service, which gets each day's rough location (about a kilometre) and the dates, nothing else. The last forecast stays on this device for when there's no signal.") }),
-      el("p.hint.dim", {}, i18n.t("Weather data: "), el("a", { href: "https://open-meteo.com", target: "_blank", rel: "noopener noreferrer", text: "Open-Meteo.com" }), " (CC BY 4.0)")));
-  }
-
-  // Whether AI tools (the CLI, its MCP, the cloud connector) may delete.
-  // GitHub sync carries it to them in ai.json, which they never write.
-  function renderAi(main) {
-    $("title").textContent = i18n.t("AI tools");
-    const on = SET.get().ai.deleting;
-    main.append(el("p.dim.hint.page-hint", { text: i18n.t("AI chats and the Tripboard command line reach your trips through your GitHub sync repo. They can always read, add and change.") }),
-      el("section.panel", {},
-        el("fieldset.field", {}, el("legend", { text: i18n.t("Let AI tools delete") }),
-          el("div.seg", { role: "radiogroup" }, [["off", i18n.t("Off")], ["on", i18n.t("On")]].map(([id, label]) => el("button", { type: "button", role: "radio", "aria-checked": String((on ? "on" : "off") === id), text: label,
-            onclick: () => { if ((id === "on") === on) return; SET.setAi(id === "on"); if (SYNC && SYNC.connected()) SYNC.soon(); render(); } })))),
-        el("p.hint.dim", { text: i18n.t("On, they can also delete trips, places, expenses, files and categories, take people off a trip, and restore a backup over your trips. Only this app can turn it on, and your other devices follow.") }),
-        !SYNC || !SYNC.connected() ? el("p.hint", { "data-tone": "warn", text: i18n.t("GitHub sync is off, so AI tools can't reach your trips yet.") }) : null),
-      el("section.panel", {}, el("h2", { text: i18n.t("What it guards") }),
-        el("p.hint.dim", { text: i18n.t("It stops a chat that only has Tripboard's tools. It isn't a lock: anything with your sync token can still change the repo directly. What's deleted stays in the repo's history on GitHub.") })));
-  }
-
-  // About's Check for updates (app.js's checkUpdates). In the apps an
-  // update is offered right here, with keel's Update / Install button.
-  function updateCheck() {
-    const text = el("p.update-status", { "aria-live": "polite" });
-    const btn = el("button.btn", { type: "button", text: i18n.t("Check for updates") });
-    const box = el("div.update-check", {}, text, btn);
-    const say = (msg, label, onclick) => { text.textContent = msg; btn.textContent = label; btn.disabled = false; btn.onclick = onclick; };
-    const check = async () => {
-      text.textContent = i18n.t("Checking…");
-      btn.disabled = true;
-      try {
-        const r = await window.Tripboard.checkUpdates();
-        if (r.offer) r.offer({ bar: box, text, btn });
-        else if (r.reload) say(i18n.t("A new version is ready."), i18n.t("Reload"), () => location.reload());
-        else say(i18n.t("You have the latest version."), i18n.t("Check again"), check);
-      } catch (e) {
-        say(i18n.t("Couldn't check for updates. Are you online?"), i18n.t("Try again"), check);
-      }
-    };
-    btn.onclick = check;
-    return box;
-  }
-
-  // Which builds Check for updates offers, on this device: releases, or
-  // also the newest build of main (keel's unreleased channel).
-  function channelField() {
-    const T = window.Tripboard;
-    if (!T.channels()) return null;
-    const on = T.releases.channel() === "unreleased";
-    return el("div.channel", {},
-      el("fieldset.field", {}, el("legend", { text: i18n.t("Updates") }),
-        el("div.seg", { role: "radiogroup" }, [["release", i18n.t("Releases")], ["unreleased", i18n.t("Unreleased builds")]].map(([id, label]) => el("button", { type: "button", role: "radio", "aria-checked": String((on ? "unreleased" : "release") === id), text: label,
-          onclick: () => { if ((id === "unreleased") === on) return; T.releases.setChannel(id); render(); } })))));
-  }
-
-  // Settings › About › Changelog: CHANGELOG.md as this copy of the app has
-  // it, in English only (the items say which way they read: dir="auto").
-  // A build of main or a test build has what's merged since its
-  // version on top (tools/build-www.js), shown as Not released yet.
-  function renderChangelog(main) {
-    $("title").textContent = i18n.t("Changelog");
-    const C = window.Keel.changelog, v = window.Tripboard.version;
-    const box = el("div.changelog", {}, el("p.dim", { text: i18n.t("Loading…") }));
-    main.append(box);
-    C.load("CHANGELOG.md?v=" + v).then((entries) => {
-      if (!entries || !entries.length) return box.replaceChildren(el("p.hint", { "data-tone": "warn", text: i18n.t("The changelog didn't load. It's on GitHub as CHANGELOG.md.") }));
-      const mine = C.mine(entries, v);
-      const day = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? i18n.date(new Date(d + "T12:00:00")) : d);
-      box.replaceChildren(...entries.map((e) => el("section.panel.change", { "aria-current": e === mine ? "true" : null },
-        el("h2", {}, e.version === "Unreleased" ? i18n.t("Not released yet") : e.version,
-          e === mine ? el("span.change-you", { text: i18n.t("You have this") }) : null),
-        e.date ? el("p.dim.change-date", { text: day(e.date) }) : null,
-        ...e.sections.map((sec) => el("div.change-part", {},
-          sec.title ? el("h3", { text: KINDS[sec.title] ? KINDS[sec.title]() : sec.title }) : null,
-          el("ul", {}, sec.items.map((t) => el("li", { dir: "auto", text: t }))))))));
-    });
-  }
-  const KINDS = { Added: () => i18n.t("Added"), Changed: () => i18n.t("Changed"), Fixed: () => i18n.t("Fixed"), Removed: () => i18n.t("Removed") };
-
-  function renderAbout(main) {
-    $("title").textContent = i18n.t("About");
-    const link = (text, href) => el("a", { href, target: "_blank", rel: "noopener noreferrer", text });
-    main.append(el("section.panel", {}, el("h2", { text: i18n.t("Tripboard {version}", { version: window.Tripboard.version }) }),
-      el("p.dim", { text: i18n.t("Your trips stay on this device, and in your own private GitHub repo if you turn on sync. Keys and tokens you add are kept in this browser and sent only to their own service.") }),
-      updateCheck(), channelField()),
-    sgroup(i18n.t("Changes"), [srow("#/settings/changelog", "list", i18n.t("Changelog"), { text: i18n.t("What changed in each version") })]),
-    sgroup(i18n.t("Credits"), [el("ul.credits", {},
-      el("li", {}, i18n.t("Icons: "), link("Lucide", "https://lucide.dev"), " (ISC)"),
-      el("li", {}, i18n.t("Map: "), link("MapLibre GL JS", "https://maplibre.org"), " (BSD-3), ", link("OpenFreeMap", "https://openfreemap.org"), ", © ", link("OpenMapTiles", "https://www.openmaptiles.org")),
-      el("li", {}, i18n.t("Map data and Find by name: © "), link("OpenStreetMap", "https://www.openstreetmap.org/copyright"), i18n.t(" contributors, "), link("Nominatim", "https://nominatim.org")),
-      el("li", {}, i18n.t("Weather data: "), link("Open-Meteo.com", "https://open-meteo.com"), " (CC BY 4.0)"),
-      el("li", {}, i18n.t("Hebrew and Arabic map labels: "), link("mapbox-gl-rtl-text", "https://github.com/mapbox/mapbox-gl-rtl-text"), " (BSD-2)"),
-      el("li", {}, i18n.t("With your own key: "), link("Google Maps Platform", "https://developers.google.com/maps"), ", ", link("MapTiler", "https://www.maptiler.com")))]));
-  }
-
-  // ---------- You ----------
-  // Sharing: your name on shared trips, and the server they go through.
-  function renderSharing(main) {
-    $("title").textContent = i18n.t("Sharing");
-    const me = SET.get().me;
-    const name = el("input", { value: me.name, autocomplete: "name", maxlength: "60", placeholder: i18n.t("Your name"),
-      onchange: (e) => { SET.setMe({ name: e.target.value }); toast(i18n.t("Saved.")); } });
-    main.append(el("section.panel", {}, el("label.field", {}, i18n.t("Your name"), name),
-      el("p.hint.dim", { text: i18n.t("Shown to people you share a trip with, next to what you add and what you paid. Your devices that sync share one id for you, kept in the sync repo.") })),
-    sgroup(i18n.t("Server"), [srow("#/settings/server", "users", i18n.t("Sharing server"), { text: SHARE.server() === SHARE.DEFAULT ? i18n.t("Tripboard's server") : SHARE.host(SHARE.server()) })]));
-  }
-
-  // Data: where your trips are kept, on this device and elsewhere.
-  function dataSummary() {
-    const sync = syncSummary();
-    if (sync.tone === "warn") return sync;
-    return { text: SYNC && SYNC.connected() ? i18n.t("GitHub sync on · backups") : i18n.t("On this device · backups") };
-  }
-  // Data: GitHub sync, storage and backups, all on one page.
-  function renderData(main) {
-    $("title").textContent = i18n.t("Data");
-    const label = (t) => el("h2.sgroup-label.data-label", { text: t });
-    main.append(label(i18n.t("GitHub sync")), ...syncParts(),
-      ...(driveOn() ? [sgroup(i18n.t("Backups elsewhere"), [srow("#/settings/drive", "cloud", i18n.t("Google Drive"), driveSummary())])] : []),
-      label(i18n.t("On this device")), ...storageParts(),
-      el("p.dim.hint.page-hint", { text: SYNC && SYNC.connected() ? i18n.t("Your trips are also in your GitHub repo, so clearing this site's data loses only what hasn't synced yet.")
-        : i18n.t("Without GitHub sync, trips live in this browser only. Clearing this site's data deletes them.") }));
-    if (syncPaint) syncPaint();
-  }
-
-  // ---------- Categories ----------
-  // One list for all your trips, synced (categories.json). Removing one
-  // moves its places in your trips to Other; Undo brings both back.
-  // Settings › Categories: a category's icon, one of M.CAT_ICONS or an image
-  // you upload, made 64 px square so it stays a few KB in sync and sharing.
-  let iconBox = null;
-  function closeIconPick(refocus) {
-    if (!iconBox) return;
-    const from = iconBox.from;
-    iconBox.remove();
-    iconBox = null;
-    if (refocus && from) from.focus();
-  }
-  document.addEventListener("pointerdown", (e) => { if (iconBox && !iconBox.contains(e.target) && !iconBox.from.contains(e.target)) closeIconPick(); }, true);
-  document.addEventListener("keydown", (e) => { if (iconBox && e.key === "Escape") { e.preventDefault(); closeIconPick(true); } });
-  window.addEventListener("hashchange", () => closeIconPick());
-  window.addEventListener("resize", () => closeIconPick());
-  function shrinkImage(file) {
-    return new Promise((ok, fail) => {
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        const S = 64, c = document.createElement("canvas");
-        c.width = c.height = S;
-        const side = Math.min(img.naturalWidth, img.naturalHeight);
-        c.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, S, S);
-        const tries = [c.toDataURL("image/png"), c.toDataURL("image/webp", 0.85), c.toDataURL("image/jpeg", 0.8)];
-        const fit = tries.find((d) => M.isCatImage(d));
-        if (fit) ok(fit); else fail(new Error("too big"));
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("not an image")); };
-      img.src = url;
-    });
-  }
-  function openIconPick(id, from, setIcon) {
-    const was = iconBox && iconBox.from === from;
-    closeIconPick();
-    if (was) return;
-    const cur = (cats().find(([x]) => x === id) || [])[2] || null;
-    const shown = cur || catIcon(id);
-    const pick = (v) => { closeIconPick(); setIcon(v); from.focus(); };
-    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", hidden: true });
-    file.addEventListener("change", async () => {
-      const f = file.files[0];
-      if (!f) return;
-      try { pick(await shrinkImage(f)); } catch (e) { closeIconPick(); toast(i18n.t("That image couldn't be used. Try a PNG or JPEG.")); }
-    });
-    iconBox = el("div.quick-menu.icon-pick", { role: "dialog", "aria-label": i18n.t("Pick an icon") },
-      el("div.icon-grid", { role: "radiogroup", "aria-label": i18n.t("Icons") }, M.CAT_ICONS.map((n) => el("button" + (n === shown ? ".on" : ""), { type: "button", role: "radio", "aria-checked": String(n === shown), "aria-label": n, onclick: () => pick(n) }, icon(n)))),
-      el("hr"),
-      el("button", { type: "button", onclick: () => file.click() }, icon("upload"), el("span", { text: i18n.t("Upload an image") })),
-      cur ? el("button", { type: "button", onclick: () => pick(null) }, icon(catIcon(id)), el("span", { text: i18n.t("Back to its own icon") })) : null,
-      file);
-    iconBox.from = from;
-    document.body.append(iconBox);
-    const c = from.getBoundingClientRect();
-    window.Keel.place.menu(iconBox, c);
-    motion.dropIn(iconBox, c);
-    (iconBox.querySelector(".icon-grid .on") || iconBox.querySelector("button")).focus({ preventScroll: true });
-  }
-  function renderCategories(main) {
-    $("title").textContent = i18n.t("Categories");
-    const list = cats();
-    const asSaved = M.catsSaved;
-    const setList = (l) => { SET.setCategories(asSaved(l)); save(); };
-    const count = (id) => doc.places.filter((p) => p.category === id).length;
-    const rows = list.map(([id, name], i) => {
-      const input = el("input", { value: name, maxlength: "40", "aria-label": i18n.t("Name of {name}", { name }), autocomplete: "off",
-        onchange: (e) => { const v = e.target.value.trim(); if (!v) { e.target.value = name; return; } const l = cats(); l[i] = [id, v, ...l[i].slice(2)]; setList(l); } });
-      const move = (d) => { const l = cats(); [l[i], l[i + d]] = [l[i + d], l[i]]; setList(l); };
-      const remove = el("button.btn.quiet", { type: "button" });
-      armConfirm(remove, i18n.t("Remove"), () => {
-        const before = cats();
-        undoable(i18n.t("Removed {name}. Its places are in Other now.", { name }), () => {
-          for (const p of doc.places) if (p.category === id && mayEdit(findTrip(p.trip) || {})) p.category = "other";
-          SET.setCategories(asSaved(before.filter(([x]) => x !== id)));
-        }, () => SET.setCategories(asSaved(before)));
-      });
-      const ib = el("button.cat-icon", { type: "button", "aria-label": i18n.t("Icon for {name}", { name }), "aria-haspopup": "dialog",
-        onclick: (e) => openIconPick(id, e.currentTarget, (v) => { const l = cats(), at = l.findIndex(([x]) => x === id); if (at < 0) return; l[at] = v ? [id, l[at][1], v] : [id, l[at][1]]; setList(l); }) }, catMark(id));
-      return el("li", {},
-        el("span.cat-name", {}, el("span.cat-row", {}, ib, input), el("span.dim", { text: i18n.tn(count(id), "1 place", "{n} places") })),
-        el("span.cat-btns", {},
-          el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} up", { name }), disabled: i === 0, onclick: () => move(-1) }, icon("arrowUp")),
-          el("button.icon-btn.small", { type: "button", "aria-label": i18n.t("Move {name} down", { name }), disabled: i === list.length - 1, onclick: () => move(1) }, icon("arrowDown")),
-          id === "other" ? el("span.cat-keep", { text: "" }) : remove));
-    });
-    const add = el("input", { maxlength: "40", placeholder: i18n.t("Markets"), "aria-label": i18n.t("New category"), autocomplete: "off" });
-    const addIt = () => {
-      const v = add.value.trim();
-      if (!v) return;
-      if (cats().some(([, n]) => n.toLowerCase() === v.toLowerCase())) { toast(i18n.t("There's already a category called {name}.", { name: v })); return; }
-      const l = cats();
-      const at = l.findIndex(([x]) => x === "other");
-      l.splice(at < 0 ? l.length : at, 0, ["c" + M.newId(), v]);
-      setList(l);
-      toast(i18n.t("Added {name}.", { name: v }));
-    };
-    add.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addIt(); } });
-    const reset = el("button.btn.quiet", { type: "button" });
-    armConfirm(reset, i18n.t("Back to the defaults"), () => {
-      const before = cats();
-      const keep = new Set(M.CATEGORIES.map(([id]) => id));
-      undoable(i18n.t("Categories are back to the defaults."), () => {
-        for (const p of doc.places) if (!keep.has(p.category) && mayEdit(findTrip(p.trip) || {})) p.category = "other";
-        SET.setCategories(M.CATEGORIES.map(([id]) => ({ id })));
-      }, () => SET.setCategories(asSaved(before)));
-    });
-    main.append(el("p.dim.hint.page-hint", { text: i18n.t("One list for all your trips. It syncs to your devices, and a trip you share or publish shows your categories' names and icons to the others.") }),
-      el("section.panel", {}, el("ul.cat-list", {}, rows)),
-      el("section.panel", {}, el("label.field", {}, i18n.t("New category"), add), el("div.loc-actions", {}, el("button.btn", { type: "button", text: i18n.t("Add"), onclick: addIt }))),
-      el("div.loc-actions", {}, reset));
-  }
-
-  // ---------- GitHub sync ----------
-  let syncPaint = null;
-  function ago(iso) {
-    const s = Math.round((Date.now() - new Date(iso)) / 1000);
-    if (s < 60) return i18n.t("just now");
-    if (s < 3600) return i18n.tn(Math.round(s / 60), "1 min ago", "{n} min ago");
-    if (s < 86400) return i18n.tn(Math.round(s / 3600), "1 h ago", "{n} h ago");
-    return fmt({ day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
-  }
-  function syncSummary() {
-    if (!SYNC || !SYNC.connected()) return { text: i18n.t("Off. Keep your trips on every device") };
-    const st = SYNC.status, c = SET.get().sync;
-    if (st.state === "error") return { text: i18n.t("Didn't finish. Open for why"), tone: "warn" };
-    if (st.state === "syncing") return { text: i18n.t("Syncing…") };
-    return { text: st.at ? i18n.t("{repo}, synced {ago}", { repo: c.owner + "/" + c.repo, ago: ago(st.at) }) : c.owner + "/" + c.repo };
-  }
-  const SYNC_STEPS = [
-    [i18n.t("On GitHub, make a private repo for your trips (tripboard-data is a good name). Tick Add a README, so it isn't empty."), "https://github.com/new?name=tripboard-data&visibility=private"],
-    [i18n.t("Make a fine-grained token. Under Repository access pick Only select repositories and choose that repo. Under Permissions give Contents Read and write. Nothing else."), "https://github.com/settings/personal-access-tokens/new"],
-    [i18n.t("Copy the token and paste it below, with your GitHub user name and the repo's name."), null],
-  ];
-  // Another device in two taps: a setup link (or its QR code) carries the
-  // repo and token in the address's #, which never leaves the browser.
-  // Opening it asks first: any link someone got you to open could otherwise
-  // point this device at their repo and send your trips there.
-  // The web copy: index.html's keel-site.
-  const WEB = window.Keel.releases.metaSite();
-  const setupBase = () => (/^https?:$/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname) ? location.origin + location.pathname : WEB);
-  function setupLink() {
-    const c = SET.get().sync;
-    return window.Keel.setupLink.make(setupBase(), { token: c.token, owner: c.owner, repo: c.repo });
-  }
-  // What a link says, if it's one of Tripboard's: they name the owner and repo.
-  function setupOf(conn) {
-    const { token, owner, repo } = conn || {};
-    return token && /^[\w.-]+$/.test(owner) && /^[\w.-]+$/.test(repo) ? { token, owner, repo } : null;
-  }
-  let pendingSetup = null;
-  async function connectSync(v, status, btn) {
-    if (btn) btn.disabled = true;
-    status.textContent = i18n.t("Checking with GitHub…");
-    try {
-      const info = await SYNC.check(v);
-      if (!info.private) { status.textContent = i18n.t("That repo is public, so anyone could read your trips. Make it private on GitHub (Settings, Danger zone), then connect."); return false; }
-      if (SYNC.connected()) { SET.setSync({ token: "" }); await SYNC.forget(); }
-      SET.setSync({ ...v, branch: info.branch });
-      SYNC.start({ getDoc: () => doc, adopt, version: () => version, store, coverChanged, filesChanged: sweepFiles });
-      SYNC.now();
-      return true;
-    } catch (e) { status.textContent = SYNC.explain(e); return false; }
-    finally { if (btn) btn.disabled = false; }
-  }
-  function setupPanel() {
-    const v = pendingSetup, c = SET.get().sync;
-    const status = el("p.hint", { role: "status" });
-    const go = el("button.btn.primary", { type: "button", text: i18n.t("Connect") });
-    go.onclick = async () => { if (await connectSync(v, status, go)) { pendingSetup = null; render(); toast(i18n.t("Connected. Your trips are on their way.")); } };
-    return el("section.panel.setup-ask", {},
-      el("h2", { text: i18n.t("Connect this device?") }),
-      el("p", { text: SYNC.connected() && (c.owner + "/" + c.repo) !== (v.owner + "/" + v.repo)
-        ? i18n.t("This link connects Tripboard here to the GitHub repo {repo}, in place of {now}.", { repo: v.owner + "/" + v.repo, now: c.owner + "/" + c.repo })
-        : i18n.t("This link connects Tripboard here to the GitHub repo {repo}.", { repo: v.owner + "/" + v.repo }) }),
-      el("p.hint.warn", { text: i18n.t("Only continue if you made this link yourself, on another device of yours.") }),
-      el("div.loc-actions", {}, go, el("button.btn.quiet", { type: "button", text: i18n.t("Don't connect"), onclick: () => { pendingSetup = null; render(); } })),
-      status);
-  }
-  function addDevicePanel() {
-    const link = setupLink();
-    const Q = window.Keel && window.Keel.qr;
-    const box = el("div.sync-qr", { role: "img", "aria-label": i18n.t("Setup code") });
-    const svg = Q && Q.fits(link) ? Q.svg(link, { size: 200 }) : null;
-    if (svg) box.innerHTML = svg;
-    box.hidden = true;
-    const show = el("button.btn", { type: "button", text: i18n.t("Show setup code"), hidden: !svg, onclick: () => { box.hidden = !box.hidden; show.textContent = box.hidden ? i18n.t("Show setup code") : i18n.t("Hide setup code"); } });
-    const copy = async () => {
-      try { await navigator.clipboard.writeText(link); toast(i18n.t("Setup link copied. Only send it to yourself.")); }
-      catch (e) { toast(i18n.t("Couldn't copy the link.")); }
-    };
-    return el("section.panel", {},
-      el("h2", { text: i18n.t("Add another device") }),
-      el("p.hint.dim", { text: i18n.t("Point the other device's camera at this code, or send yourself the link and open it there. Tripboard asks before it connects.") }),
-      svg ? box : null,
-      el("div.loc-actions", {}, show, el("button.btn", { type: "button", text: i18n.t("Copy setup link"), onclick: copy })),
-      el("p.hint.warn", { text: i18n.t("The code and the link hold your token. Only use them on your own devices.") }));
-  }
-  function pastePanel() {
-    const input = el("input", { type: "url", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: WEB + "#t=…" });
-    const status = el("p.hint", { role: "status" });
-    const go = el("button.btn", { type: "button", text: i18n.t("Use link"), onclick: () => {
-      const v = setupOf(window.Keel.setupLink.read(input.value));
-      if (!v) { status.textContent = i18n.t("That isn't a Tripboard setup link."); return; }
-      pendingSetup = v; render();
-    } });
-    return el("section.panel", {}, el("h2", { text: i18n.t("Have a setup link?") }),
-      el("p.hint.dim", { text: i18n.t("From Settings › Data on a device that's already connected.") }),
-      el("div.link-row", {}, input, go), status);
-  }
-
-  // GitHub sync, on the Data page: the setup form, or the repo and its status.
-  function syncParts() {
-    const c = SET.get().sync;
-    const status = el("p.hint", { role: "status" });
-    const out = pendingSetup ? [setupPanel()] : [];
-    if (!SYNC.connected()) {
-      if (pendingSetup) return out;
-      const owner = el("input", { value: c.owner, autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: "your-user-name" });
-      const repo = el("input", { value: c.repo, autocomplete: "off", spellcheck: false, autocapitalize: "off" });
-      const token = el("input", { type: "password", autocomplete: "off", spellcheck: false, placeholder: "github_pat_…" });
-      const go = el("button.btn", { type: "button", text: i18n.t("Connect") });
-      go.onclick = async () => {
-        const v = { owner: owner.value.trim(), repo: repo.value.trim(), token: token.value.trim() };
-        if (!v.owner || !v.repo || !v.token) { status.textContent = i18n.t("All three are needed."); return; }
-        if (await connectSync(v, status, go)) render();
-      };
-      out.push(el("section.panel", {},
-        el("p", { text: i18n.t("Sync keeps your trips in a private GitHub repo of yours, so your phone and computer see the same trips. Tripboard has no server: your trips go only to GitHub.") }),
-        el("details.sync-steps", {}, el("summary", { text: i18n.t("How to make the repo and token") }),
-          el("ol.steps", {}, SYNC_STEPS.map(([t, href]) => el("li", {}, t, href ? [" ", el("a", { href, target: "_blank", rel: "noopener noreferrer", text: i18n.t("Open") })] : null)))),
-        el("label.field", {}, i18n.t("GitHub user name"), owner),
-        el("label.field", {}, i18n.t("Repo"), repo),
-        el("label.field", {}, i18n.t("Token"), token),
-        el("div.loc-actions", {}, go), status,
-        el("p.hint.dim", { text: i18n.t("The token is kept in this browser and sent only to GitHub. Anyone who can open this browser's Tripboard can use it, so give it only that one repo.") })),
-      pastePanel());
-      return out;
-    }
-    const line = el("p");
-    const now = el("button.btn", { type: "button", text: i18n.t("Sync now"), onclick: () => SYNC.now() });
-    syncPaint = () => {
-      if (!line.isConnected) { syncPaint = null; return; }
-      const st = SYNC.status;
-      now.disabled = st.state === "syncing";
-      line.textContent = st.state === "syncing" ? i18n.t("Syncing…") : st.state === "error" ? SYNC.explain(st.error) : st.at ? i18n.t("Synced {ago}.", { ago: ago(st.at) }) : i18n.t("Not synced yet on this device.");
-      line.dataset.tone = st.state === "error" ? "warn" : "";
-    };
-    const repoUrl = "https://github.com/" + encodeURIComponent(c.owner) + "/" + encodeURIComponent(c.repo);
-    out.push(el("section.panel", {}, el("h2", {}, el("a", { href: repoUrl, target: "_blank", rel: "noopener noreferrer", text: c.owner + "/" + c.repo })),
-      line, el("p.hint.dim", { text: i18n.t("It syncs a few seconds after each change, when Tripboard opens, and every few minutes while it's open.") }),
-      el("div.loc-actions", {}, now,
-        el("button.btn.danger", { type: "button", text: i18n.t("Disconnect"), onclick: async () => {
-          SET.setSync({ token: "" });
-          await SYNC.forget();
-          render();
-          toast(i18n.t("Disconnected. Your trips stay on this device and in the repo."));
-        } })),
-      el("p.hint.dim", { text: i18n.t("Each trip is a file in the repo (trips/), with its cover photo (covers/). Changes made on two devices at once are merged; when both changed the same thing, the later change wins.") })),
-    addDevicePanel());
-    return out;
-  }
-
-  // ---------- Google Drive backups (src/drive.js) ----------
-  // Dated copies of every trip beside GitHub sync, not a second sync: a
-  // backup never merges on its own. Restoring one is the same as restoring
-  // a backup file, and Undo takes it back.
-  const driveOn = () => !!(DRIVE && DRIVE.available);
-  let driveList = null, driveBusy = false;
-  const deviceName = () => { const P = window.Keel.platform || {}; return P.native ? (P.os === "ios" ? "iPhone" : "Android") : P.desktop ? (P.desktopOs === "linux" ? "Linux" : "Windows") : "Browser"; };
-  const when = (at) => fmt({ day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(at));
-  function driveSummary() {
-    if (!DRIVE.on) return { text: i18n.t("Off. Dated copies of your trips") };
-    if (driveBusy) return { text: i18n.t("Backing up…") };
-    if (DRIVE.auto && DRIVE.due && !DRIVE.signedIn) return { text: i18n.t("A backup is due. Open to back up"), tone: "warn" };
-    const last = DRIVE.last;
-    return { text: last ? i18n.t("Last backup {when}", { when: when(last.at) }) : i18n.t("No backup yet") };
-  }
-  function driveError(e) {
-    if (e && e.code === "cancelled") return;
-    toast((e && e.message) || i18n.t("Google Drive didn't answer. Try again."));
-  }
-  const drivePaint = () => { if (/^#\/settings(\/drive)?$/.test(location.hash)) render(); };
-  async function loadDriveList(ask) {
-    if (!DRIVE.on || (!ask && !DRIVE.signedIn)) return;
-    try {
-      if (ask) await DRIVE.getToken(true, "list");
-      driveList = await DRIVE.list();
-    } catch (e) { if (ask) driveError(e); }
-    drivePaint();
-  }
-  async function connectDrive() {
-    try {
-      const email = await DRIVE.connect();
-      toast(email ? i18n.t("Google Drive connected as {email}.", { email }) : i18n.t("Google Drive connected."));
-      await loadDriveList(false);
-    } catch (e) { driveError(e); }
-    drivePaint();
-  }
-  // `quiet`: the automatic one, which speaks only when it fails.
-  async function backupToDrive(quiet) {
-    if (!DRIVE.on || driveBusy) return;
-    if (quiet && !doc.trips.length) return;
-    driveBusy = true;
-    drivePaint();
-    try {
-      if (!quiet) await DRIVE.getToken(true, "backup");
-      const data = await backupData();
-      await DRIVE.upload(JSON.stringify(data), deviceName());
-      driveList = await DRIVE.list().catch(() => driveList);
-      if (!quiet) toast(i18n.t("Backed up to Google Drive."));
-    } catch (e) {
-      if (!quiet || e.code !== "signin") driveError(e);
-    } finally {
-      driveBusy = false;
-      drivePaint();
-    }
-  }
-  // A backup that's due goes up when a token is at hand without asking.
-  // A browser's lasts an hour from signing in, so there it often waits for
-  // a tap (the Settings row says so).
-  function maybeDriveBackup() {
-    if (!driveOn() || !DRIVE.on || !DRIVE.auto || !DRIVE.due || !DRIVE.signedIn || document.visibilityState !== "visible") return;
-    backupToDrive(true);
-  }
-  async function restoreDrive(f) {
-    try {
-      toast(i18n.t("Restoring…"));
-      const data = await DRIVE.download(f.id);
-      await restoreData(data);
-    } catch (e) { driveError(e); }
-  }
-  function renderDrive(main) {
-    $("title").textContent = i18n.t("Google Drive");
-    if (!driveOn()) {
-      main.append(el("p.dim.hint.page-hint", { text: i18n.t("Google Drive backups aren't set up in this copy of Tripboard yet.") }));
-      return;
-    }
-    if (!DRIVE.on) {
-      main.append(el("p.dim.hint.page-hint", { text: i18n.t("Puts a dated copy of all your trips, with their photos and files, in a Tripboard folder in your Google Drive. The newest three are kept.") }),
-        el("section.panel", {}, el("div.loc-actions", {}, el("button.btn", { type: "button", text: i18n.t("Connect Google Drive"), onclick: connectDrive }))),
-        el("p.dim.hint", { text: i18n.t("Tripboard can see only the files it puts there, nothing else in your Drive. Backups go from this device straight to Google.") }));
-      return;
-    }
-    const last = DRIVE.last;
-    const line = driveBusy ? i18n.t("Backing up…") : last ? i18n.t("Last backup {when}.", { when: when(last.at) }) : i18n.t("No backup yet.");
-    const often = (d) => (d === 1 ? i18n.t("Every day") : d === 7 ? i18n.t("Every week") : d === 30 ? i18n.t("Every month") : i18n.tn(d, "Every day", "Every {n} days"));
-    const auto = el("select", { onchange: (e) => { const d = Number(e.target.value); DRIVE.auto = d > 0; if (d) DRIVE.every = d; render(); } },
-      el("option", { value: "0", selected: !DRIVE.auto, text: i18n.t("Off") }),
-      DRIVE.EVERY.map((d) => el("option", { value: String(d), selected: DRIVE.auto && DRIVE.every === d, text: often(d) })));
-    const disconnect = el("button.btn.danger", { type: "button" });
-    armConfirm(disconnect, i18n.t("Disconnect"), async () => {
-      await DRIVE.disconnect();
-      driveList = null;
-      render();
-      toast(i18n.t("Google Drive disconnected. The backups stay in your Drive."));
-    });
-    main.append(el("section.panel", {}, el("h2", { text: DRIVE.email || i18n.t("Google Drive") }),
-      el("p", { text: line }),
-      el("div.loc-actions", {}, el("button.btn", { type: "button", text: i18n.t("Back up now"), disabled: driveBusy || !doc.trips.length, onclick: () => backupToDrive(false) }), disconnect)),
-    el("section.panel", {},
-      el("label.field", {}, i18n.t("Back up by itself"), auto),
-      el("p.hint.dim", { text: window.Keel.platform && window.Keel.platform.bundled ? i18n.t("When one is due, it goes up the next time Tripboard opens.")
-        : i18n.t("When one is due, it goes up the next time Tripboard opens. In a browser Google's sign-in lasts an hour, so it may ask you to tap Back up now.") })),
-    driveBackupsPanel());
-    if (!driveList) loadDriveList(false);
-  }
-  function driveBackupsPanel() {
-    const box = el("section.panel", {}, el("h2", { text: i18n.t("Backups") }));
-    if (!driveList) {
-      box.append(el("p.hint.dim", { text: DRIVE.signedIn ? i18n.t("Loading…") : i18n.t("Google asks again before showing them.") }),
-        DRIVE.signedIn ? null : el("div.loc-actions", {}, el("button.btn.quiet", { type: "button", text: i18n.t("Show backups"), onclick: () => loadDriveList(true) })));
-      return box;
-    }
-    if (!driveList.length) { box.append(el("p.hint.dim", { text: i18n.t("None yet.") })); return box; }
-    box.append(el("ul.drive-list", {}, driveList.map((f) => {
-      const del = el("button.btn.quiet", { type: "button" });
-      armConfirm(del, i18n.t("Delete"), async () => {
-        try { await DRIVE.remove(f.id); driveList = driveList.filter((x) => x.id !== f.id); toast(i18n.t("Backup deleted.")); }
-        catch (e) { driveError(e); }
-        render();
-      });
-      return el("li", {},
-        el("span.drive-text", {}, el("span", { text: when(f.at) }), el("span.dim", { text: [mb(f.size), f.from ? i18n.t("from {device}", { device: f.from }) : ""].filter(Boolean).join(" · ") })),
-        el("span.drive-btns", {}, el("button.btn.quiet", { type: "button", text: i18n.t("Restore"), onclick: () => restoreDrive(f) }), del));
-    })), el("p.hint.dim", { text: i18n.t("Restoring adds the backup's trips here, and replaces a trip that's already here. Undo takes it back.") }));
-    return box;
-  }
-
-  async function testProvider(id, status) {
-    status.textContent = i18n.t("Testing…");
-    const conf = SET.get().providers[id];
-    const P = SET.PROVIDERS[id];
-    const lines = [];
-    let worked = 0, refused = false;
-    if (P.services.includes("search")) {
-      try { const r = await PL.providers[id].search("Eiffel Tower", { key: conf.key }); worked++; lines.push(r.length ? i18n.t("Find by name works.") : i18n.t("Find by name works, though it found nothing for a test search.")); }
-      catch (e) { refused = refused || !!e.refused; lines.push(i18n.t("Find by name: {why}", { why: e.message })); }
-    }
-    if (P.services.includes("map")) {
-      try { await TM.SOURCES[id](conf, false); worked++; lines.push(i18n.t("The map works.")); }
-      catch (e) { refused = refused || !!e.refused; lines.push(i18n.t("Map: {why}", { why: e.message })); }
-    }
-    if (refused) SET.setCheck(id, false);
-    else if (worked) SET.setCheck(id, true);
-    const label = status.parentNode && status.parentNode.querySelector(".key-label");
-    if (label) label.replaceWith(keyLabel(id));
-    status.textContent = navigator.onLine === false ? i18n.t("Testing needs a connection.") : lines.join(" ");
-  }
   SET.onChange(() => { mapFailed = null; });
 
   // ---------- Routing ----------
@@ -4340,7 +3225,7 @@
     paintSide(deskTrip() ? trip : null);
     paintTripBar(view.mode === "share" ? null : trip);
     paintOfflineBadge();
-    paintSyncBadge();
+    V.paintSyncBadge();
     $("shareTrip").hidden = !trip || view.mode === "share";
     $("viewTrip").hidden = !trip || ["share", "expenses", "files"].includes(view.mode);
     paintView();
@@ -4369,7 +3254,7 @@
     $("fab").hidden = !trip || !mayEdit(trip) || view.mode === "share";
     if (jm) { $("back").hidden = false; renderJoin(main, jm[1], jm[2], jm[3]); }
     else if (pm) { $("back").hidden = false; renderPublished(main, pm[1], pm[2]); }
-    else if (settings) { $("back").hidden = false; renderSettings(main, sm[1] || ""); }
+    else if (settings) { $("back").hidden = false; V.renderSettings(main, sm[1] || ""); }
     else if (trip && view.mode === "expenses") renderExpenses(main, trip);
     else if (trip && view.mode === "files") renderFiles(main, trip);
     else if (trip && view.mode === "share") renderShare(main, trip);
@@ -4438,16 +3323,6 @@
       go("#/trip/" + trip.id + next[3]);
     }, { passive: true });
   }
-
-  // The token leaves the address bar before anything else happens.
-  function takeSetupLink() {
-    const conn = window.Keel.setupLink.take("#/settings/data");
-    if (conn === undefined) return false;
-    const v = setupOf(conn);
-    if (v) pendingSetup = v; else toast(i18n.t("That setup link is incomplete. Make a new one on the other device."));
-    render();
-    return true;
-  }
   // The long press and right-click menus: a trip's on Home, a destination's
   // on the Plan. Delete asks first (confirmDelete), then the toast offers Undo.
   function holdMenus() {
@@ -4491,7 +3366,7 @@
   let picked = null;
   function paintPicking() {
     if (picked && (view.mode !== "board" || !findTrip(view.trip))) picked = null;
-    if (picked) for (const id of [...picked]) if (!doc.places.some((p) => p.id === id)) picked.delete(id);
+    if (picked) for (const id of [...picked]) if (!V.doc.places.some((p) => p.id === id)) picked.delete(id);
     if (picked && !picked.size) picked = null;
     document.body.classList.toggle("picking", !!picked);
     $("selectBar").hidden = !picked;
@@ -4505,13 +3380,13 @@
     render();
   }
   const stopPicking = () => { picked = null; render(); };
-  const pickedPlaces = () => doc.places.filter((p) => picked && picked.has(p.id));
+  const pickedPlaces = () => V.doc.places.filter((p) => picked && picked.has(p.id));
   function placePicking() {
     // A long press (touch) picks the place at once; a right-click or the
     // menu key opens Select, Edit and Delete. While picking, either adds or
     // drops it.
     qHeld.push(onHold(".groups .card[data-id]", (card, x, y, keyboard, touch) => {
-      const trip = findTrip(view.trip), p = doc.places.find((q) => q.id === card.dataset.id);
+      const trip = findTrip(view.trip), p = V.doc.places.find((q) => q.id === card.dataset.id);
       if (!trip || !p) return false;
       const edit = mayEdit(trip);
       if (edit && (touch || picked)) { pick(p.id); return true; }
@@ -4523,7 +3398,7 @@
         ["pencil", i18n.t("Edit"), () => openPlace(p, trip, null, card.querySelector(".card-body"))],
         ["trash", i18n.t("Delete"), async () => {
           if (await confirmDelete(i18n.t("Delete {name}?", { name: p.name }), card))
-            undoable(i18n.t("Deleted {name}.", { name: p.name }), () => { doc.places = doc.places.filter((x) => x !== p); });
+            undoable(i18n.t("Deleted {name}.", { name: p.name }), () => { V.doc.places = V.doc.places.filter((x) => x !== p); });
         }, true],
       ], x, y, keyboard);
     }));
@@ -4534,7 +3409,7 @@
       if (!list.length || !await confirmDelete(i18n.tn(list.length, "Delete 1 place?", "Delete {n} places?"), e.currentTarget)) return;
       const ids = new Set(list.map((p) => p.id));
       picked = null;
-      undoable(i18n.tn(list.length, "Deleted 1 place.", "Deleted {n} places."), () => { doc.places = doc.places.filter((x) => !ids.has(x.id)); });
+      undoable(i18n.tn(list.length, "Deleted 1 place.", "Deleted {n} places."), () => { V.doc.places = V.doc.places.filter((x) => !ids.has(x.id)); });
     });
     document.addEventListener("keydown", (e) => { if (picked && e.key === "Escape" && !document.querySelector("dialog[open]")) stopPicking(); });
   }
@@ -4674,7 +3549,7 @@
     else openPlace(null, trip, mode === "today" ? { day: view.day || today() } : null, from);
   }
   function start(ctx) {
-    ({ doc, store, motion, save: saveDoc } = ctx);
+    begin(ctx);
     window.Keel.place.sideRows(".seg, .filters, .map-days, .art-row");
     pressBounce();
     quickMenus();
@@ -4682,8 +3557,6 @@
     placePicking();
     $("selectDone").append(icon("x"));
     $("selectDelete").prepend(icon("trash"));
-    doc = M.sanitizeDoc(doc);
-    lastSaved = JSON.stringify(doc);
     $("back").append(icon("back", "icon-back"));
     for (const b of document.querySelectorAll(".page-back")) b.append(icon("back", "icon-back"), icon("x", "icon-x"));
     for (const n of document.querySelectorAll("[data-icon]")) n.prepend(icon(n.dataset.icon));
@@ -4703,7 +3576,6 @@
     $("viewImp").addEventListener("change", (e) => { SET.setView({ imp: e.target.value }); render(); });
     $("viewLabels").addEventListener("change", (e) => { SET.setView({ labels: e.target.value }); paintView(); });
     $("viewRatings").addEventListener("change", (e) => { SET.setView({ ratings: e.target.value }); paintView(); });
-    $("ratingClear").addEventListener("click", () => { rating = 0; paintRating(); });
     $("shareTrip").addEventListener("click", () => { view.sharePerson = null; go("#/trip/" + view.trip + "/share"); });
     $("fab").append(icon("plus"));
     for (const [id, name] of [["addKindFile", "file"], ["addKindLink", "link"], ["addKindNote", "note"]]) $(id).querySelector(".xrow-ic").append(icon(name));
@@ -4718,7 +3590,7 @@
     $("back").addEventListener("click", () => { const sp = /^#\/settings\/(.+)$/.exec(location.hash);
       if (view.mode === "share" && view.trip) { goUp("#/trip/" + view.trip); return; }
       // Settings' list is beside its pages on a computer, so a top page steps back to Home.
-      goUp(sp && (settingsParent(sp[1]) || !DESK.matches) ? "#/settings" + (settingsParent(sp[1]) ? "/" + settingsParent(sp[1]) : "") : "#/"); });
+      goUp(sp && (V.settingsParent(sp[1]) || !DESK.matches) ? "#/settings" + (V.settingsParent(sp[1]) ? "/" + V.settingsParent(sp[1]) : "") : "#/"); });
     $("editTrip").addEventListener("click", (e) => openTrip(findTrip(view.trip), e.currentTarget));
     // The + itself stays put; its icon swells and flashes green, like a tab's.
     $("fab").addEventListener("click", (e) => {
@@ -4736,32 +3608,32 @@
     wireSplit();
     DESK.addEventListener("change", () => render());
     LAND.addEventListener("change", () => render());
-    window.addEventListener("hashchange", () => { if (!takeSetupLink()) render(); });
+    window.addEventListener("hashchange", () => { if (!V.takeSetupLink()) render(); });
     radioKeys();
     wireSwipe();
-    if (!takeSetupLink()) render();
+    if (!V.takeSetupLink()) render();
     takeShares();
     setTimeout(refreshGoogle, 2000);
     // After the sweep, which lets go of files whose trip isn't back yet.
-    sweepFiles().then(startPhoneBackup).catch((e) => window.Keel.errlog.note("phone backup", String(e)));
-    if (doc.trips.length) OFF.sweep(doc.trips.map((t) => t.id));
+    sweepFiles().then(V.startPhoneBackup).catch((e) => window.Keel.errlog.note("phone backup", String(e)));
+    if (V.doc.trips.length) OFF.sweep(V.doc.trips.map((t) => t.id));
     const T = window.Tripboard;
     $("syncBadge").prepend(icon("refresh"));
-    SHARE.onStatus = paintSyncBadge;
+    SHARE.onStatus = V.paintSyncBadge;
     if (T.sync) {
-      T.sync.onStatus = () => { if (syncPaint) syncPaint(); paintSyncBadge(); };
-      T.sync.start({ getDoc: () => doc, adopt, version: () => version, store, coverChanged, filesChanged: sweepFiles });
+      T.sync.onStatus = () => { if (V.syncPaint) V.syncPaint(); V.paintSyncBadge(); };
+      T.sync.start({ getDoc: () => V.doc, adopt, version, store: V.store, coverChanged, filesChanged: sweepFiles });
     }
     SHARE.onChange = () => { if (view.mode === "share") render(); };
-    if (driveOn()) {
+    if (V.driveOn()) {
       // A browser that had to leave for Google's page comes back here.
-      if (DRIVE.resume === "connect") setTimeout(connectDrive, 1500);
-      else if (DRIVE.resume === "backup") setTimeout(() => backupToDrive(false), 3000);
-      else if (DRIVE.resume === "list") { go("#/settings/drive"); setTimeout(() => loadDriveList(false), 1000); }
-      setTimeout(maybeDriveBackup, 20000);
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(maybeDriveBackup, 5000); });
+      if (DRIVE.resume === "connect") setTimeout(V.connectDrive, 1500);
+      else if (DRIVE.resume === "backup") setTimeout(() => V.backupToDrive(false), 3000);
+      else if (DRIVE.resume === "list") { go("#/settings/drive"); setTimeout(() => V.loadDriveList(false), 1000); }
+      setTimeout(V.maybeDriveBackup, 20000);
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(V.maybeDriveBackup, 5000); });
     }
-    SHARE.start({ getDoc: () => doc, adopt, version: () => version, store, coverChanged, filesChanged: sweepFiles, unshared });
+    SHARE.start({ getDoc: () => V.doc, adopt, version, store: V.store, coverChanged, filesChanged: sweepFiles, unshared });
     updatedToast();
   }
 
@@ -4773,72 +3645,7 @@
     if (seen && seen !== v) toast(i18n.t("Updated to {version}.", { version: v }), null, { label: i18n.t("What's new"), run: () => go("#/settings/changelog") });
   }
 
-  // The bar's sync badge. Turning arrows show only for a sync that takes a
-  // moment, and stay long enough to be seen, so a quick one doesn't flash.
-  let badgeShow = null, badgeHide = null, badgeSince = 0;
-  function paintSyncBadge() {
-    const b = $("syncBadge"), st = SYNC && SYNC.connected() ? SYNC.status : { state: "off" };
-    const busy = st.state === "syncing" || !!SHARE.busy;
-    const set = (state, ico, text) => {
-      b.dataset.state = state;
-      b.firstChild.replaceWith(icon(ico));
-      $("syncBadgeText").textContent = text;
-      b.title = text;
-      b.hidden = false;
-    };
-    if (busy) {
-      clearTimeout(badgeHide); badgeHide = null;
-      if (!b.hidden && b.dataset.state === "syncing") return;
-      if (!badgeShow) badgeShow = setTimeout(() => { badgeShow = null; badgeSince = Date.now(); set("syncing", "refresh", i18n.t("Syncing…")); }, 300);
-      return;
-    }
-    clearTimeout(badgeShow); badgeShow = null;
-    if (st.state === "error") { const off = st.error && st.error.kind === "offline"; set(off ? "offline" : "error", "cloudOff", off ? i18n.t("Offline") : i18n.t("Not synced")); return; }
-    // On a computer the side bar has the room to say it's synced all the
-    // time; a phone's bar shows only syncing and trouble.
-    if (deskTrip() && st.state !== "off") {
-      if (badgeHide) return;
-      const synced = () => set("synced", "cloudCheck", i18n.t("Synced"));
-      if (!b.hidden && b.dataset.state === "syncing") badgeHide = setTimeout(() => { badgeHide = null; synced(); }, Math.max(0, 900 - (Date.now() - badgeSince)));
-      else synced();
-      return;
-    }
-    if (b.hidden || badgeHide) return;
-    badgeHide = setTimeout(() => { badgeHide = null; b.hidden = true; }, Math.max(0, 900 - (Date.now() - badgeSince)));
-  }
-
-  // Sync's side: a doc it merged comes in as it is (already stamped by
-  // whichever device made each change), and a cover it fetched is redrawn.
-  function adopt(next) {
-    next = M.sanitizeDoc(next);
-    if (JSON.stringify(next) === JSON.stringify(doc)) return;
-    const came = window.Tripboard.merge.arrivals(doc, next);
-    doc = next;
-    lastSaved = JSON.stringify(doc);
-    saveDoc(doc);
-    render();
-    tellArrivals(came);
-  }
-  // A shared trip that stopped being shared with you stays here, as your
-  // own: you own this copy, and nobody else is on it.
-  function unshared(id, why) {
-    const t = findTrip(id);
-    if (!t) return;
-    const me = SET.get().me;
-    if (t.owner !== me.id) {
-      t.owner = me.id;
-      t.members = [{ id: me.id, name: me.name, role: "owner" }];
-      delete t.share;
-    } else t.members = (t.members || []).filter((m) => m.id === me.id);
-    t.updatedAt = new Date().toISOString();
-    save();
-    if (why === "removed" || why === "ended") toast(i18n.t("{name} isn't shared with you any more. Your copy stays here.", { name: t.name }));
-  }
-  function coverChanged(id) {
-    if (covers.get(id)) URL.revokeObjectURL(covers.get(id));
-    covers.delete(id);
-    render();
-  }
-
-  window.Tripboard.views = { start, el, render: () => render(), adopt, coverChanged, version: () => version, get doc() { return doc; } };
+  V.give({
+    start, render, DESK, deskTrip, WX_KEY, wxOn, wxUnit, get haveFiles() { return haveFiles; }, saveOut, sweepFiles,
+  });
 })();
