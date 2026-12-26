@@ -26,8 +26,11 @@ permissions:
   contents: write
   pull-requests: read
 
+# Branches: a newer push cancels the older build. Main: every run builds on
+# its own and is never cancelled, or a merge soon after a release kills the
+# release's build before it attaches its files.
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
