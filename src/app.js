@@ -1,8 +1,8 @@
 // Tripboard: the app's start. keel's files (src/keel/) load before it:
 // errlog.js first, then platform.js (where it runs), releases.js and
 // update.js (updates) and motion.js (springs and moves); then
-// Tripboard's own model.js (the data and the board's sorts), store.js (IndexedDB), icons.js and
-// views.js (the screens and sheets).
+// Tripboard's own model.js (the data and the board's sorts), store.js (IndexedDB), icons.js,
+// ui.js (the generic parts) and views.js (the screens and sheets).
 (function () {
   const APP_VERSION = "0.9.0";
   const K = window.Keel;

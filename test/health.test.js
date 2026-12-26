@@ -48,6 +48,21 @@ test("no file declares the same function twice at its top level", () => {
   assert.deepStrictEqual(twice, []);
 });
 
+// The screens are plain scripts that share through objects on
+// window.Tripboard, so a name one doesn't give is only undefined, and only
+// fails once someone taps the thing that uses it.
+test("everything taken from ui.js is something it gives", () => {
+  const give = /window\.Tripboard\.ui = \{([\s\S]*?)\n  \};/.exec(fs.readFileSync(path.join(ROOT, "src/ui.js"), "utf8"))[1];
+  const given = new Set(give.replace(/get (\w+)\(\) \{[^}]*\}/g, "$1").match(/[\w$]+/g));
+  const missing = ours.flatMap((f) => {
+    const s = fs.readFileSync(f, "utf8");
+    const names = [...s.matchAll(/const \{([^}]*)\} = UI;/g)].flatMap((m) => m[1].match(/[\w$]+/g))
+      .concat([...s.matchAll(/\bUI\.(\w+)/g)].map((m) => m[1]));
+    return names.filter((n) => !given.has(n)).map((n) => short(f) + " " + n);
+  });
+  assert.deepStrictEqual(missing, []);
+});
+
 test("styles.css keeps RULES.md's motion rules", () => {
   assert.deepStrictEqual(motion.check(css), []);
 });
