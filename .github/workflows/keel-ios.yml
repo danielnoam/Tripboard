@@ -13,6 +13,12 @@ name: iOS build
 
 on:
   workflow_call:
+    inputs:
+      # false: a test build starts at once, beside its pull request's tests.
+      # main's build waits for them whatever this says.
+      test-builds-wait:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -49,13 +55,16 @@ jobs:
 
   test:
     needs: gate
-    if: needs.gate.outputs.build == 'true'
+    if: needs.gate.outputs.build == 'true' && (inputs.test-builds-wait || github.ref == 'refs/heads/main')
     permissions:
       contents: read
     uses: ./.github/workflows/tests.yml
 
   ipa:
     needs: [gate, test]
+    if: >-
+      !cancelled() && needs.gate.outputs.build == 'true' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && !inputs.test-builds-wait && github.ref != 'refs/heads/main'))
     permissions:
       contents: write
       pull-requests: read
@@ -90,17 +99,32 @@ jobs:
       - name: Bundle the web app
         run: node tools/build-www.js
 
-      # CocoaPods rather than Swift Package Manager: a
-      # plugin that ships only as pods (ML Kit's QR scanner) needs no change.
+      - name: What the app fetches first
+        shell: bash
+        run: |
+          CMD="$(node tools/app-config.js steps.iosSetup)"
+          eval "$CMD"
+
+      # CocoaPods rather than Swift Package Manager: a plugin that ships only
+      # as pods (ML Kit's QR scanner) needs no change. `cap add` runs pod
+      # install before ios-project.js can raise the Podfile to the iOS version
+      # such a plugin needs, so that install may fail as long as the project
+      # was written; `cap sync` below installs again on the raised Podfile.
       - name: Generate the iOS project
         run: |
-          npx cap add ios --packagemanager CocoaPods
+          npx cap add ios --packagemanager CocoaPods || test -f ios/App/Podfile
           node tools/ios-project.js
+
+      - name: The app's own part of the project
+        shell: bash
+        run: |
+          CMD="$(node tools/app-config.js steps.iosProject)"
+          eval "$CMD"
 
       - name: Icon and splash
         run: |
           ask() { node tools/app-config.js "$1"; }
-          npx --yes @capacitor/assets@3 generate --ios \
+          npx --yes @capacitor/assets@3.0.5 generate --ios \
             --iconBackgroundColor "$(ask iconBackground)" --iconBackgroundColorDark "$(ask iconBackground)" \
             --splashBackgroundColor "$(ask splashBackground)" --splashBackgroundColorDark "$(ask splashBackgroundDark)"
 
@@ -110,26 +134,30 @@ jobs:
 
       - run: npx cap sync ios
 
-      # The log's tail is where xcodebuild says what failed; the default shell
-      # runs with pipefail, so a failed build still fails the step.
+      # The log's tail is where xcodebuild says what failed. `shell: bash` is
+      # what runs with pipefail, so a failed build fails the step.
       - name: Build
         working-directory: ios/App
+        shell: bash
         run: >-
           xcodebuild -workspace App.xcworkspace -scheme App -configuration Release
           -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-          build 2>&1 | tail -80
+          build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | tail -80
+
+      # The tail can miss the compiler's own words; these are them.
+      - name: Build errors
+        if: failure()
+        run: grep -sE "error:|fatal error|Undefined symbol" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -60 || true
 
       # An .ipa is a zip of Payload/<name>.app, signed ad hoc (no identity,
       # just a signature), which AltStore and SideStore sign for real when
-      # they install it. Inside out: frameworks, then the app. An app that
-      # adds entitlements (an App Group for widgets) passes them here.
+      # they install it.
       - name: Package
         run: |
           mkdir -p Payload
           cp -R ios/App/build/Build/Products/Release-iphoneos/App.app Payload/
-          [ ! -d Payload/App.app/Frameworks ] || find Payload/App.app/Frameworks -maxdepth 1 -name "*.framework" -exec codesign --force --sign - {} \;
-          codesign --force --sign - Payload/App.app
+          bash tools/sign-ipa.sh Payload/App.app
           zip -qry "$APP.ipa" Payload
           ls -lh "$APP.ipa"
 
@@ -140,7 +168,10 @@ jobs:
 
       # The Android workflow creates the release; this waits for it rather than
       # racing it, since whichever created it first would leave the other's
-      # "already released" check skipping its own upload.
+      # "already released" check skipping its own upload. Only the push that
+      # releases (the commit app-v<version> tags) attaches: a later merge
+      # would put unreleased code on the release. Run by hand, it goes on the
+      # current version's release, which is what that's for.
       - name: Attach to the release
         if: github.ref == 'refs/heads/main'
         env:
@@ -148,7 +179,14 @@ jobs:
           V: ${{ steps.v.outputs.version }}
         run: |
           for i in $(seq 1 40); do
-            if gh release view "app-v$V" >/dev/null 2>&1; then
+            # Before the tag exists the API answers 422 and gh prints the
+            # error body, which isn't a commit.
+            AT="$(gh api "repos/$GITHUB_REPOSITORY/commits/app-v$V" --jq .sha 2>/dev/null || true)"
+            [[ "$AT" =~ ^[0-9a-f]{40}$ ]] || AT=""
+            if [ -n "$AT" ] && [ "$AT" != "$GITHUB_SHA" ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+              echo "app-v$V was released from another commit; this merge isn't a release, so nothing is attached"; exit 0
+            fi
+            if [ -n "$AT" ] && gh release view "app-v$V" >/dev/null 2>&1; then
               gh release upload "app-v$V" "$APP.ipa" --clobber
               exit 0
             fi

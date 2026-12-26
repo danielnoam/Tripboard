@@ -11,6 +11,7 @@
 // Tools are added, never renamed or removed, so a chat's tools keep working.
 const core = require("./core");
 const { TOOLS, run, destructive } = require("./tools");
+const mcp = require("../src/keel/mcp.js");
 
 const VERSION = "0.2.0";
 
@@ -26,59 +27,24 @@ function schema(t) {
 const LIST = TOOLS.map((t) => ({ name: t.tool, description: t.description + (destructive(t) ? " Works only while the app's Settings › AI tools › Let AI tools delete is on (off at first); no tool can turn it on." : ""), inputSchema: schema(t),
   annotations: { readOnlyHint: t.kind === "read", destructiveHint: destructive(t), openWorldHint: ["find_location", "import_places", "publish_trip", "unpublish_trip", "copy_published"].includes(t.tool) } }));
 
-function server({ env = process.env, fetch, write = (s) => process.stdout.write(s), googleList, published } = {}) {
+// What the AI may be served with: the sync repo in env, or a fetch of its own
+// (server/mcp.js). `write`, for that one and the tests, is given each reply as a line.
+function server({ env = process.env, fetch, write, googleList, published } = {}) {
   let tb = null;
   const conn = () => tb || (tb = core.open({ token: env.TRIPBOARD_TOKEN, repo: env.TRIPBOARD_REPO, branch: env.TRIPBOARD_BRANCH, fetch }));
-  const send = (msg) => write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
-
-  async function call(name, args) {
-    const tool = TOOLS.find((t) => t.tool === name);
-    if (!tool) throw Object.assign(new Error("Unknown tool " + name), { code: -32602 });
-    try {
-      const out = await run(conn(), tool, args || {}, "mcp", { ...env, fetch, googleList, published });
-      return { content: [{ type: "text", text: JSON.stringify(out, null, 1) }] };
-    } catch (e) {
-      return { content: [{ type: "text", text: e.message || String(e) }], isError: true };
-    }
-  }
-
-  async function handle(msg) {
-    const { id, method, params } = msg;
-    const reply = (result) => id !== undefined && send({ id, result });
-    try {
-      if (method === "initialize") return reply({
-        protocolVersion: (params && params.protocolVersion) || "2025-06-18",
-        capabilities: { tools: {} },
-        serverInfo: { name: "tripboard", version: VERSION },
-        instructions: "Tripboard's trips, places, expenses, files, people and categories, from the person's GitHub sync repo. Changes reach their devices on the next sync. Ask before deleting anything or restoring a backup.",
-      });
-      if (method === "ping") return reply({});
-      if (method === "tools/list") return reply({ tools: LIST });
-      if (method === "tools/call") return reply(await call(params.name, params.arguments));
-      if (method && method.startsWith("notifications/")) return;
-      if (id !== undefined) send({ id, error: { code: -32601, message: "Method not found: " + method } });
-    } catch (e) {
-      if (id !== undefined) send({ id, error: { code: e.code || -32603, message: e.message || String(e) } });
-    }
-  }
+  const s = mcp.create({
+    name: "tripboard", title: "Tripboard", version: VERSION, tools: LIST,
+    instructions: "Tripboard's trips, places, expenses, files, people and categories, from the person's GitHub sync repo. Changes reach their devices on the next sync. Ask before deleting anything or restoring a backup.",
+    async call(name, args) {
+      const tool = TOOLS.find((t) => t.tool === name);
+      if (!tool) throw mcp.error(-32602, "Unknown tool " + name);
+      try { return mcp.text(JSON.stringify(await run(conn(), tool, args, "mcp", { ...env, fetch, googleList, published }), null, 1)); }
+      catch (e) { return mcp.refused(e); }
+    },
+  });
+  const handle = async (msg) => { const r = await s.handle(msg); if (r && write) write(JSON.stringify(r) + "\n"); return r; };
   return { handle, TOOLS: LIST };
 }
 
-if (require.main === module) {
-  const s = server();
-  let buf = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk) => {
-    buf += chunk;
-    let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line) continue;
-      let msg;
-      try { msg = JSON.parse(line); } catch (e) { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) + "\n"); continue; }
-      s.handle(msg);
-    }
-  });
-}
+if (require.main === module) mcp.stdio(server());
 module.exports = { server, schema, TOOLS: LIST };

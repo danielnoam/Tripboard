@@ -143,6 +143,17 @@ jobs:
         shell: bash
         run: node tools/desktop-files.js ${{ matrix.name }} out
 
+      # The updater's key is here for a file the app signs itself.
+      - name: The app's own files
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+        run: |
+          CMD="$(node tools/app-config.js steps.desktopFiles)"
+          eval "$CMD"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APP }}-${{ env.V }}-${{ matrix.name }}
@@ -154,14 +165,26 @@ jobs:
         # Its own folder, so the note never joins out/* on a release.
         run: |
           mkdir unreleased
-          cp "out/$APP-setup.exe" unreleased/
-          node tools/unreleased.js note windows "unreleased/$APP-setup.exe" > unreleased/unreleased-windows.json
+          FILE="$(node tools/app-config.js unreleasedWindows)"
+          cp "out/$FILE" unreleased/
+          node tools/unreleased.js note windows "unreleased/$FILE" > unreleased/unreleased-windows.json
 
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && matrix.name == 'windows'
         with:
           name: unreleased-windows
           path: unreleased/
+
+      # An app that makes and signs a bare <file>.exe (desktopFiles) updates
+      # itself with it on the unreleased channel too: its own step in the
+      # Pages deploy serves it.
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && matrix.name == 'windows' && hashFiles(format('out/{0}.exe.sig', env.APP)) != ''
+        with:
+          name: unreleased-windows-exe
+          path: |
+            out/${{ env.APP }}.exe
+            out/${{ env.APP }}.exe.sig
 
       - name: Attach to the release
         id: attach

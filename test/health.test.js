@@ -6,7 +6,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const { unused, motion, waits, i18n } = require("../tools/keel-checks.js");
+const { unused, motion, waits, i18n, rtl, scrollbars } = require("../tools/keel-checks.js");
 
 const ROOT = path.resolve(__dirname, "..");
 let passed = 0;
@@ -40,6 +40,15 @@ test("every function in src/ is called somewhere", () => {
 
 test("styles.css keeps RULES.md's motion rules", () => {
   assert.deepStrictEqual(motion.check(css), []);
+});
+
+test("styles.css uses sides that turn round in Hebrew", () => {
+  // The bubbles under the chosen tab are placed in physical px by views.js.
+  assert.deepStrictEqual(rtl.check(css, { allowed: [/\.(seg|tab)-bubble\b/, /\[dir="rtl"\]/] }), []);
+});
+
+test("no rule brings the system's scroll bar back", () => {
+  assert.deepStrictEqual(scrollbars.check(css), []);
 });
 
 test("no test waits a second or more on a fixed timer", () => {

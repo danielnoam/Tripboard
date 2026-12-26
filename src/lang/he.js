@@ -209,6 +209,7 @@ Keel.i18n.strings("he", {
   "Move pin": "הזזת הסיכה",
   "Open in ": "פתיחה ב-",
   "Saved {name}.": "{name} נשמר.",
+  "Couldn't save {name}.": "לא הצלחנו לשמור את {name}.",
   "Make a project in Google Cloud and turn on billing. Google asks for it even inside the free monthly allowance.": "יוצרים פרויקט ב-Google Cloud ומפעילים חיוב. Google דורש זאת גם בתוך המכסה החודשית החינמית.",
   "Turn on Places API (New), for Find by name.": "מפעילים את Places API (New), בשביל חיפוש לפי שם.",
   "Turn on Map Tiles API, for Google's map.": "מפעילים את Map Tiles API, בשביל המפה של Google.",

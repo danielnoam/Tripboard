@@ -131,6 +131,44 @@ const SCREENS = ["#/", "#/trip/t1", "#/trip/t1/today", "#/trip/t1/map", "#/trip/
       assert.deepStrictEqual(errors, []);
       await old.context().close(); await now.context().close();
     });
+    await test("a phone app's Save a backup goes to the share sheet, since a download link does nothing there", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      await ctx.addInitScript(() => {
+        window.__wrote = []; window.__shared = [];
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android", Plugins: {
+          Filesystem: {
+            readFile: async () => { throw Object.assign(new Error("does not exist"), { code: "OS-PLUG-FILE-0008" }); },
+            writeFile: async (f) => { window.__wrote.push(f); return { uri: "file:///cache/" + f.path }; },
+            deleteFile: async () => {}, rename: async () => {}, readdir: async () => ({ files: [] }),
+          },
+          Share: { share: async (what) => { window.__shared.push(what); } },
+        } };
+      });
+      const page = await ctx.newPage(), errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(base);
+      await page.waitForFunction(() => window.Tripboard && window.Tripboard.views && window.Tripboard.views.doc);
+      await page.evaluate((d) => { window.Tripboard.views.adopt(d); location.hash = "#/settings/data"; }, DEMO);
+      await page.getByRole("button", { name: "Save a backup" }).click();
+      await page.waitForFunction(() => window.__shared.length);
+      const [wrote, shared] = await page.evaluate(() => [window.__wrote.filter((f) => f.directory === "CACHE"), window.__shared]);
+      assert.strictEqual(wrote.length, 1);
+      assert.ok(/\.json$/.test(wrote[0].path) && wrote[0].data.includes("Fushimi Inari"), wrote[0].path);
+      assert.deepStrictEqual(shared[0].files, ["file:///cache/" + wrote[0].path]);
+      assert.deepStrictEqual(errors, []);
+      await ctx.close();
+    });
+    await test("a setup link leaves the address bar and waits for a yes", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      const page = await ctx.newPage(), asked = [];
+      page.on("request", (r) => { if (/api\.github\.com/.test(r.url())) asked.push(r.url()); });
+      await page.goto(base + "#t=SECRET-gh&o=someone&r=trips");
+      await page.waitForFunction(() => location.hash === "#/settings/data");
+      await page.getByText("someone/trips").first().waitFor({ timeout: 5000 });
+      assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes("SECRET-gh"), "the token was kept before a yes");
+      assert.deepStrictEqual(asked, []);
+      await ctx.close();
+    });
   } finally {
     if (browser) await browser.close();
     server.kill();

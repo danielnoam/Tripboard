@@ -94,6 +94,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/unreleased.js fetch unreleased
 
+      - name: The app's own part of the site
+        if: steps.at.outputs.sha
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CMD="$(node tools/app-config.js steps.pages)"
+          eval "$CMD"
+
       - uses: actions/upload-pages-artifact@v3
         if: steps.at.outputs.sha
         with:

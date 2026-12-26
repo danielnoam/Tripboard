@@ -43,7 +43,11 @@ src/keel/motion.js   springs and moves, made in app.js (from keel)
 src/keel/place.js    where menus go, clear of the phone's bars, and the wheel and mouse drag on sideways rows (from keel)
 src/keel/sw-preview.js  the service worker's half of a test build (from keel)
 src/keel/i18n.js     languages: t()/tn() keyed by the English text, data-t in index.html, Intl dates and numbers (from keel)
-src/keel/qr.js       a QR encoder (from keel); synced but not loaded or cached yet
+src/keel/qr.js       a QR encoder, for the setup code (from keel)
+src/keel/setuplink.js  the link that connects another device to the sync repo: made, read, taken out of the address (from keel)
+src/keel/share.js    the share sheet, and a file or backup saved out of the app (from keel)
+src/keel/mcp.js      the MCP protocol under cli/mcp.js (from keel; Node and the server, never the page)
+src/keel/lock.js     an app lock's passcode (from keel; not loaded here)
 src/theme.js         the theme set in <head>, before the page draws
 src/language.js      the app's i18n, made in <head>; loads src/lang/<code>.js when the language isn't English
 src/lang/he.js       the Hebrew words, keyed by the English
@@ -88,6 +92,7 @@ tools/app-config.js  what the build tools ask about the app: keel.config.json's 
 tools/test-labels.js which builds a pull request's test labels ask for
 tools/android-manifest.js  the generated Android project: Google's backup takes keel-backup/ alone, the updater's permission, app-build.js's entries
 tools/ios-project.js the iOS project's Info.plist keys and version
+tools/sign-ipa.sh    signs an iOS app's extensions; Tripboard has none (from keel)
 tools/sign-apk.sh    signs the APK with the release key, or a throwaway one
 tools/test-build.sh  a pull request's build on the test-<branch> pre-release
 tools/desktop-files.js  the desktop files under fixed names, and the updater's latest.json
