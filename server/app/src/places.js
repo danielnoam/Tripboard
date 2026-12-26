@@ -8,7 +8,7 @@
 //   type. Its address and location are kept with the place (ODbL, credited).
 // - google: Places API (New) Text Search, with the person's key. Google's
 //   terms allow keeping its place id for good and its location for 30
-//   days, and not its address: views.js keeps the id and the location
+//   days, and not its address: views/map.js keeps the id and the location
 //   with the day it was fetched (geoAt), and no address.
 // - maptiler: MapTiler's geocoding, with the person's key.
 (function () {

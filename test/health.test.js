@@ -25,8 +25,8 @@ const short = (p) => path.relative(ROOT, p);
 // Classes the code puts together, so their whole name is written nowhere,
 // and MapLibre's own.
 const BUILT = [
-  "tint-",       // views.js: a trip card's "tint-" + a number from its id
-  "imp-",        // map.js and views.js: "imp-" + a place's importance
+  "tint-",       // views/data.js: a trip card's "tint-" + a number from its id
+  "imp-",        // map.js and views/data.js: "imp-" + a place's importance
   "maplibregl-", // MapLibre's controls, restyled
 ];
 
