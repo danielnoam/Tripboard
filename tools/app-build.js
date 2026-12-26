@@ -5,7 +5,7 @@
 // another app shares (Google Maps sends a place's name, address and link),
 // and a MainActivity that turns that SEND into a VIEW of
 // tripboard-share:?text=… so Capacitor's App plugin hands it to the page
-// (appUrlOpen; views.js, takeShares). No plugin and no permission: only
+// (appUrlOpen; views/importing.js, takeShares). No plugin and no permission: only
 // text, never files.
 const fs = require("fs");
 const path = require("path");
