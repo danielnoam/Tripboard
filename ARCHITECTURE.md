@@ -84,6 +84,7 @@ tools/server-copy.js copies the app files the sharing server's bundle takes in t
 tools/app-build.js   what Tripboard adds to its builds: the Android share filter and the MainActivity it writes for Share → Tripboard (a SEND of text becomes a tripboard-share: address the App plugin passes on; views.js takeShares → the Add to a trip sheet → Add a place, the link attached once it's saved), and the apps' CSP with the sharing servers
 tools/build-www.js   copies sw.js's ASSETS into www/ (phones) or www-desktop/ (desktop), with app-build.json (from keel, as are the rest here)
 tools/app-config.js  what the build tools ask about the app: keel.config.json's values and app-build.js
+tools/test-labels.js which builds a pull request's test labels ask for
 tools/android-manifest.js  the generated Android project: no cloud backup, the updater's permission, app-build.js's entries
 tools/ios-project.js the iOS project's Info.plist keys and version
 tools/sign-apk.sh    signs the APK with the release key, or a throwaway one
@@ -94,6 +95,7 @@ capacitor.config.json  the phone apps: id, name, colours
 src-tauri/           the desktop app: one window on the same files, single instance, updater
 assets/logo.svg      the phone apps' icon and splash (@capacitor/assets)
 .github/workflows/   tests, Pages, android (every merge to main: a release when APP_VERSION is new, and the unreleased channel's build either way; a branch with a test label), ios, desktop, test-builds, server (deploys server/ once its secrets are set, also after a change to cli/ or the src/ files it loads), auto-merge (Daniel's own ready PRs merge themselves on green once AUTOMERGE_TOKEN is set)
+                     android, ios, desktop and pages only say when they run and call keel-android, keel-ios, keel-desktop and keel-pages; those, test-builds and auto-merge come from keel (keel.config.json's use)
 ```
 
 android/, ios/, www/ and www-desktop/ are made in CI, never committed.

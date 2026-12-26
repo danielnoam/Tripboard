@@ -1,1 +1,1 @@
-{ "name": "Tripboard" }
+{ "name": "Tripboard", "use": ["workflows"] }
