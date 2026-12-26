@@ -1,5 +1,5 @@
 {
-  "version": "0.23.0",
+  "version": "0.24.0",
   "files": {
     "server.js": "8ee59ae7735c53c34585b6b319b72f1ebf399d32f94a093c9a2d70be19e11c88",
     "src/keel/qr.js": "2295f84ad67c118b0e21f57c4f056d782bb7bf9d894b90663a4a5c3c1f3b0399",
@@ -14,6 +14,7 @@
     "src/keel/changelog.js": "7478db7eae4177f6a9df0b2f7b90de1b216047a18d8807242d3c5c6204ee04b1",
     "src/keel/syncguard.js": "6ff5d9fd1c451132332ab923b58804ec89980b2c849dbd1c82547c94f76cdb06",
     "src/keel/place.js": "e358466a93d1168374f5e1a0e56aa5f31d681c62abc1eae308dca4e33547bea3",
+    "src/keel/phonebackup.js": "4e7c35ebf0833c8c4432d12124a8e709a1539210663743f240191bac070fe50b",
     "src/keel/sw-preview.js": "3c55e81926300b26d8038c27e3b97f85e9e29d78f195bbd9e1a86823db871c4c",
     "tools/release.js": "96431304ae97964a945076c0776aa4f16ceccf294612838ec14ae47ef133563d",
     "tools/note.js": "67bbcf490c1411857adb5dac3e2e895b712427f3f366070e2ba76f7b49ce9478",
@@ -22,9 +23,9 @@
     "tools/status.js": "91898c6e5d7d8f3cfe70e970a261e57824c7759f4f9889cde396835e8a7c7664",
     "tools/match-release.js": "685489877fffd1e406ce90fb0eecee2ddef47f0b46aeadc80f7d72e860f089bf",
     "tools/rebuild-test-builds.js": "371639ea8311cc840420d4f8ba22a16185ff3baf3077af1276fa6d55c01fa7f6",
-    "tools/app-config.js": "a223c06d524fbc6021684810b86e0097114f22934c8fea1eb7530fda1754189e",
+    "tools/app-config.js": "491599758201257f8632ed761d3fc5d559cdae3ac8d2e822fb0a9cffcb9df026",
     "tools/build-www.js": "a478044be24c69c5042d396c432410f27bdb5ad435cc94796034363441c7d0c8",
-    "tools/android-manifest.js": "c350a0ade88ca300790729238de1dc128de1c3e6b91b43191f0b4d3343f574cd",
+    "tools/android-manifest.js": "58b85d613701753b8533336ab1fcf0eaa5ae1dd230f2c0add2b97fe1d5189f11",
     "tools/android-version.js": "70f2cb0950e023cb33301f39012f5c9aaa96ad0695a01e0150751bc8a41c5ce1",
     "tools/ios-project.js": "68c65faae8fe3ffa86c51db48a8a25ba5862cb95e03f956b76bb1bc2c9e22e74",
     "tools/desktop-files.js": "f0c6283340758c90cc5100c3b59e08dbaea8f30c721d31b0fa4b88d801f77005",

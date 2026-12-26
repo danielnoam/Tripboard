@@ -67,6 +67,7 @@
       .map((x) => ({ id: x.id, ...(typeof x.name === "string" && x.name.trim() ? { name: x.name.trim().slice(0, 40) } : {}), ...(catIconOk(x.icon) ? { icon: x.icon } : {}) }));
     return list.length ? { list, at: c.at } : null;
   };
+  const BACKED_UP = ["appearance", "display", "view", "weather", "categories", "me"];
   const newPersonId = () => "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const merge = (saved) => {
     const out = JSON.parse(JSON.stringify(DEFAULTS));
@@ -200,6 +201,14 @@
     },
     setSync(patch) { cur.sync = { ...cur.sync, ...patch }; S.save(); },
     setService(svc, patch) { cur[svc] = { ...cur[svc], ...patch }; if (cur[svc].fallback === cur[svc].main) cur[svc].fallback = ""; S.save(); },
+    // For the phone's Google backup: what's yours to look at and no key or
+    // token. AI tools' leave to delete isn't in it, so a new phone asks again.
+    forBackup: () => Object.fromEntries(BACKED_UP.map((k) => [k, JSON.parse(JSON.stringify(cur[k]))])),
+    takeBackup(o) {
+      const got = merge(o);
+      for (const k of BACKED_UP) if (o && o[k] && (k !== "me" || got.me.id)) cur[k] = got[k];
+      S.save();
+    },
     save() {
       try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch (e) { /* kept for this visit */ }
       for (const f of listeners) f(S.get());

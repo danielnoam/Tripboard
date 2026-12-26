@@ -18,6 +18,11 @@
 //   iconBackground, splashBackground, splashBackgroundDark
 //                "#F6F5F2": behind the app icon and the splash; each
 //                defaults to the one before it
+//   phoneBackup  none: the app stays out of Android's Google backup. A list,
+//                even an empty one, turns it on for keel-backup/ (the copy
+//                src/keel/phonebackup.js writes) and these files or folders
+//                of the app's files: ["library.json", "pages"]. Never one
+//                that holds a token or a password
 //
 // What takes code goes in tools/app-build.js, the app's own and optional:
 //
@@ -61,6 +66,8 @@ function config(root = ROOT) {
   // These two go into shell commands and file names.
   for (const k of ["file", "keyAlias"]) if (!/^[A-Za-z0-9][\w.-]*$/.test(c[k])) throw new Error("keel.config.json: " + k + " isn't plain: " + c[k]);
   for (const k of ["iconBackground", "splashBackground", "splashBackgroundDark"]) if (!/^#[0-9A-Fa-f]{6}$/.test(c[k])) throw new Error("keel.config.json: " + k + " isn't a colour like #F6F5F2: " + c[k]);
+  // Goes into Android's backup rules; ".." or "." would let the rest in.
+  if (c.phoneBackup !== undefined && (!Array.isArray(c.phoneBackup) || c.phoneBackup.some((p) => typeof p !== "string" || !/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(p)))) throw new Error("keel.config.json: phoneBackup takes files and folders, like [\"library.json\", \"pages\"]");
   if (!Array.isArray(c.test) || c.test.some((p) => !PLATFORMS.includes(p))) throw new Error("keel.config.json: test takes " + PLATFORMS.join(", "));
   return c;
 }

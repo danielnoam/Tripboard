@@ -37,6 +37,7 @@ src/keel/errlog.js   the errors this device hit (from keel, loaded first)
 src/keel/platform.js where it runs: browser, phone or desktop (from keel)
 src/keel/releases.js the update check and test builds (from keel)
 src/keel/changelog.js CHANGELOG.md read for Settings › About › Changelog (from keel)
+src/keel/phonebackup.js  the one file Android's Google backup takes (views.js, startPhoneBackup)
 src/keel/update.js   the update bar: on Android, Update downloads the release's APK into the app's cache (Capacitor Filesystem) and opens Android's installer (FileOpener); elsewhere the browser has it (from keel)
 src/keel/motion.js   springs and moves, made in app.js (from keel)
 src/keel/place.js    where menus go, clear of the phone's bars, and the wheel and mouse drag on sideways rows (from keel)
@@ -85,7 +86,7 @@ tools/app-build.js   what Tripboard adds to its builds: the Android share filter
 tools/build-www.js   copies sw.js's ASSETS into www/ (phones) or www-desktop/ (desktop), with app-build.json (from keel, as are the rest here)
 tools/app-config.js  what the build tools ask about the app: keel.config.json's values and app-build.js
 tools/test-labels.js which builds a pull request's test labels ask for
-tools/android-manifest.js  the generated Android project: no cloud backup, the updater's permission, app-build.js's entries
+tools/android-manifest.js  the generated Android project: Google's backup takes keel-backup/ alone, the updater's permission, app-build.js's entries
 tools/ios-project.js the iOS project's Info.plist keys and version
 tools/sign-apk.sh    signs the APK with the release key, or a throwaway one
 tools/test-build.sh  a pull request's build on the test-<branch> pre-release
@@ -409,6 +410,7 @@ adds a line here.
   photo drops the drawing.
 
 - **Setup link and code for another device** (Settings › Data). The link carries the sync token, owner and repo after the `#` (`#t=…&o=…&r=…`), which browsers never send to a server, and keel's qr.js draws the code on the device, so the token never goes to a QR service. The trade-off is that anyone who sees the code or gets the link can use the token. The page says to use them only on your own devices, and keeps the code hidden until Show setup code is tapped, since Data is opened often. Opening a link takes the token out of the address bar first, then asks before connecting, so a link someone else sends can't quietly point this device at their repo.
+- **Android's Google backup** carries one file to a new phone: the trips with their covers and files, and the look, name and categories from Settings, written as the app is left. The sync token, the Drive sign-in, map keys, shared trips' keys and AI tools' leave to delete are never in it, so sync, keys and shared trips are connected again on the new phone. The trips do go to Google, encrypted with the phone's screen lock when it has one. Google keeps 25 MB per app and drops the lot past that, so files go in only up to about 15 MB. Android only: iOS and the web have no such copy.
 - **The app installs its own updates** (keel's src/keel/update.js). The Android app has REQUEST_INSTALL_PACKAGES and downloads the APK from the repo's public GitHub release over HTTPS, then hands it to Android's installer. Android shows its own install screen every time and only installs over the app if the APK is signed with the same key, so a swapped file can't replace Tripboard; what this trusts is the GitHub account that publishes releases and the signing key. The APK sits in the app's cache until a later launch clears it. Settings › About's Check for updates (app.js's checkUpdates) runs the same check on demand and offers the update in About even when the bottom bar was closed; on the web it asks the browser for a new sw.js and offers a reload once it's in.
 
 ## Traps
