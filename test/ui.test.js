@@ -80,6 +80,57 @@ const SCREENS = ["#/", "#/trip/t1", "#/trip/t1/today", "#/trip/t1/map", "#/trip/
         });
       }
     }
+    await test("the phone's Google backup: no token or key in the copy, and a new phone starts from it", async () => {
+      const COPY = "DATA:keel-backup/copy.json", errors = [];
+      const phone = async (files) => {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+        await ctx.addInitScript((seed) => {
+          const files = (window.__files = seed), at = (d, p) => d + ":" + p;
+          const need = (k) => { if (!(k in files)) throw Object.assign(new Error("does not exist"), { code: "OS-PLUG-FILE-0008" }); return k; };
+          window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android", Plugins: { Filesystem: {
+            readFile: async ({ path, directory }) => ({ data: files[need(at(directory, path))] }),
+            writeFile: async ({ path, data, directory }) => { files[at(directory, path)] = data; return {}; },
+            deleteFile: async ({ path, directory }) => { delete files[need(at(directory, path))]; },
+            rename: async ({ from, to, directory }) => { files[at(directory, to)] = files[need(at(directory, from))]; delete files[at(directory, from)]; },
+            readdir: async () => ({ files: [] }),
+          } } };
+        }, files);
+        const page = await ctx.newPage();
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto(base);
+        await page.waitForFunction(() => window.Tripboard && window.Tripboard.views && window.Tripboard.views.doc);
+        return page;
+      };
+      const leave = (page) => page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        delete document.visibilityState;
+      });
+      const old = await phone({});
+      await old.waitForFunction(() => localStorage.getItem("tripboard.phoneBackup"));
+      await leave(old);
+      await old.waitForTimeout(200);
+      assert.deepStrictEqual(await old.evaluate(() => window.__files), {}, "an empty app wrote a copy");
+      await old.evaluate((d) => {
+        const T = window.Tripboard;
+        T.settings.setTheme("dark");
+        T.settings.setProvider("google", { key: "SECRET-google" });
+        T.settings.setAi(true);
+        localStorage.setItem("tripboard.drive-token", "SECRET-drive");
+        T.views.adopt(d);
+      }, DEMO);
+      await leave(old);
+      const copy = await (await old.waitForFunction((k) => window.__files[k], COPY, { timeout: 5000 })).jsonValue();
+      assert.ok(copy.includes("Fushimi Inari") && !/SECRET|"sync"|providers|deleting/.test(copy), copy);
+
+      const now = await phone({ [COPY]: copy });
+      await now.waitForFunction(() => window.Tripboard.views.doc.trips.length === 1, null, { timeout: 5000 });
+      await now.waitForFunction(() => localStorage.getItem("tripboard.phoneBackup") === "1", null, { timeout: 5000 });
+      assert.deepStrictEqual(await now.evaluate(() => [window.Tripboard.settings.get().appearance.theme, window.Tripboard.settings.get().ai.deleting, window.Tripboard.settings.get().me.id]),
+        ["dark", false, await old.evaluate(() => window.Tripboard.settings.get().me.id)]);
+      assert.deepStrictEqual(errors, []);
+      await old.context().close(); await now.context().close();
+    });
   } finally {
     if (browser) await browser.close();
     server.kill();

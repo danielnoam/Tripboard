@@ -3604,17 +3604,49 @@
   }
   const fileName = (s) => (s.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "trips");
   // A backup: the trips with their covers and files, as data addresses.
-  async function backupData(tripIds) {
+  async function backupData(tripIds, room = Infinity) {
     const data = M.backupOf(doc, tripIds);
+    const put = (into, id, url) => { if (url.length <= room) { into[id] = url; room -= url.length; } };
     for (const t of data.trips) {
       const blob = t.cover ? await store.cover(t.id) : null;
-      if (blob) data.covers[t.id] = await toDataUrl(blob);
+      if (blob) put(data.covers, t.id, await toDataUrl(blob));
     }
     for (const f of data.files.filter(M.hasBytes)) {
       const blob = await store.file(f.id);
-      if (blob) data.blobs[f.id] = await toDataUrl(blob.type ? blob : new Blob([blob], { type: f.type }));
+      if (blob && blob.size < room) put(data.blobs, f.id, await toDataUrl(blob.type ? blob : new Blob([blob], { type: f.type })));
     }
     return data;
+  }
+
+  // The phone's Google backup (Android, keel's phonebackup.js): Android takes
+  // one file of ours, written as the app is left, and a new phone starts from
+  // it. The trips as in a backup, and Settings without its keys and tokens.
+  // Google keeps 25 MB per app and nothing past that, so files go in only
+  // while there's room; without one, its row says it isn't on this device.
+  const PHONE_ROOM = 15e6;
+  let phoneSeen = "";
+  async function phoneCopy() {
+    // Nothing here and nothing deleted: a copy of that would replace a good one.
+    if (!doc.trips.length && !Object.keys(doc.deleted || {}).length) return null;
+    const settings = SET.forBackup(), seen = JSON.stringify([doc, settings]);
+    if (seen === phoneSeen) return null;
+    const { exportedAt, ...data } = await backupData(null, PHONE_ROOM);
+    phoneSeen = seen;
+    return { ...data, settings };
+  }
+  async function startPhoneBackup() {
+    const G = window.Keel.phoneBackup.create({ key: "tripboard.phoneBackup", read: phoneCopy });
+    if (!G.on) return;
+    // With trips or sync here already, what's here is the newer.
+    if (!doc.trips.length && !(SYNC && SYNC.connected())) {
+      const got = await G.find();
+      if (got) {
+        SET.takeBackup(got.settings);
+        if (got.trips && got.trips.length && !(await restoreData(got))) return;
+      }
+    }
+    if (doc.trips.length || (SYNC && SYNC.connected())) G.done();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") G.save(); });
   }
   async function saveBackup(tripIds) {
     const data = await backupData(tripIds);
@@ -5091,7 +5123,8 @@
     if (!takeSetupLink()) render();
     takeShares();
     setTimeout(refreshGoogle, 2000);
-    sweepFiles();
+    // After the sweep, which lets go of files whose trip isn't back yet.
+    sweepFiles().then(startPhoneBackup).catch((e) => window.Keel.errlog.note("phone backup", String(e)));
     if (doc.trips.length) OFF.sweep(doc.trips.map((t) => t.id));
     const T = window.Tripboard;
     $("syncBadge").prepend(icon("refresh"));
