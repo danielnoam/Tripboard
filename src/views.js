@@ -1403,11 +1403,7 @@
     $("fileOpen").disabled = $("fileSaveCopy").disabled = !blob;
     const url = () => URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: f.type }));
     $("fileOpen").onclick = () => { const u = url(); window.open(u, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(u), 60000); };
-    $("fileSaveCopy").onclick = () => {
-      const a = el("a", { href: url(), download: f.name });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    };
+    $("fileSaveCopy").onclick = () => saveOut(f.name, blob, f.type);
     armDelete($("fileDelete"), i18n.t("Delete"), () => {
       closeSheet($("fileSheet"));
       undoable(i18n.t("Deleted {name}.", { name: f.name }), () => { doc.files = doc.files.filter((x) => x !== f); });
@@ -1426,6 +1422,14 @@
     save();
     await closing;
   });
+  // A file out of the app: a browser's download, or the phone's share sheet,
+  // which says itself where it went.
+  async function saveOut(name, data, type) {
+    try {
+      const how = await window.Keel.share.save(name, data, { type });
+      if (how === "saved" || how === "downloaded") toast(i18n.t("Saved {name}.", { name }));
+    } catch (e) { console.error(e); toast(i18n.t("Couldn't save {name}.", { name })); }
+  }
   // Opens a file's bytes in a new tab, or says why it can't.
   async function viewFile(f) {
     const blob = await store.file(f.id);
@@ -3044,7 +3048,7 @@
     };
     box.append(field,
       el("div.loc-actions", {},
-        navigator.share ? el("button.btn.primary", { type: "button", text: i18n.t("Send…"), onclick: () => navigator.share({ title: trip.name, url: inv.link }).catch(() => {}) }) : null,
+        window.Keel.share.can ? el("button.btn.primary", { type: "button", text: i18n.t("Send…"), onclick: () => window.Keel.share.send({ title: trip.name, url: inv.link }).catch(() => {}) }) : null,
         el("button.btn", { type: "button", text: i18n.t("Copy link"), onclick: copy }),
         el("button.btn.quiet", { type: "button", text: i18n.t("Stop this link"), onclick: async () => {
           try { await SHARE.stopLink(trip.id); delete invites[trip.id]; toast(i18n.t("The link doesn't work any more.")); render(); } catch (e) { toast(e.message); } } })),
@@ -3085,7 +3089,7 @@
       }).catch((e) => { if (e.status === 404) when.textContent = i18n.t("The server doesn't have it any more. Publish again to make a new link."); });
       box.append(field,
         el("div.loc-actions", {},
-          navigator.share ? el("button.btn.primary", { type: "button", text: i18n.t("Send…"), onclick: () => navigator.share({ title: trip.name, url: link }).catch(() => {}) }) : null,
+          window.Keel.share.can ? el("button.btn.primary", { type: "button", text: i18n.t("Send…"), onclick: () => window.Keel.share.send({ title: trip.name, url: link }).catch(() => {}) }) : null,
           el("button.btn", { type: "button", text: i18n.t("Copy link"), onclick: copy })),
         when);
     }
@@ -3651,12 +3655,7 @@
   async function saveBackup(tripIds) {
     const data = await backupData(tripIds);
     const name = (data.trips.length === 1 ? fileName(data.trips[0].name) : "tripboard") + "-" + today() + ".json";
-    const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" })), download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    toast(i18n.t("Saved {name}.", { name: name }));
+    await saveOut(name, JSON.stringify(data, null, 1), "application/json");
   }
   async function restoreBackup(file) {
     let data;
@@ -4308,14 +4307,12 @@
   const setupBase = () => (/^https?:$/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname) ? location.origin + location.pathname : WEB);
   function setupLink() {
     const c = SET.get().sync;
-    return setupBase() + "#t=" + encodeURIComponent(c.token) + "&o=" + encodeURIComponent(c.owner) + "&r=" + encodeURIComponent(c.repo);
+    return window.Keel.setupLink.make(setupBase(), { token: c.token, owner: c.owner, repo: c.repo });
   }
-  function setupIn(text) {
-    const m = /#(.*)$/.exec(String(text || "").trim());
-    if (!m) return null;
-    const q = new URLSearchParams(m[1]);
-    const v = { token: (q.get("t") || "").trim(), owner: (q.get("o") || "").trim(), repo: (q.get("r") || "").trim() };
-    return v.token && v.owner && v.repo && /^[\w.-]+$/.test(v.owner) && /^[\w.-]+$/.test(v.repo) ? v : null;
+  // What a link says, if it's one of Tripboard's: they name the owner and repo.
+  function setupOf(conn) {
+    const { token, owner, repo } = conn || {};
+    return token && /^[\w.-]+$/.test(owner) && /^[\w.-]+$/.test(repo) ? { token, owner, repo } : null;
   }
   let pendingSetup = null;
   async function connectSync(v, status, btn) {
@@ -4369,7 +4366,7 @@
     const input = el("input", { type: "url", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: WEB + "#t=…" });
     const status = el("p.hint", { role: "status" });
     const go = el("button.btn", { type: "button", text: i18n.t("Use link"), onclick: () => {
-      const v = setupIn(input.value);
+      const v = setupOf(window.Keel.setupLink.read(input.value));
       if (!v) { status.textContent = i18n.t("That isn't a Tripboard setup link."); return; }
       pendingSetup = v; render();
     } });
@@ -4713,9 +4710,9 @@
 
   // The token leaves the address bar before anything else happens.
   function takeSetupLink() {
-    if (!/^#t=/.test(location.hash)) return false;
-    const v = setupIn(location.hash);
-    history.replaceState(history.state, "", location.pathname + location.search + "#/settings/data");
+    const conn = window.Keel.setupLink.take("#/settings/data");
+    if (conn === undefined) return false;
+    const v = setupOf(conn);
     if (v) pendingSetup = v; else toast(i18n.t("That setup link is incomplete. Make a new one on the other device."));
     render();
     return true;

@@ -11,13 +11,13 @@ name: Test builds
 on:
   delete:
   pull_request:
-    types: [closed, labeled, unlabeled]
+    types: [opened, reopened, closed, labeled, unlabeled]
 
 permissions: {}
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' && github.event.action == 'labeled' && startsWith(github.event.label.name, 'test') && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && ((github.event.action == 'labeled' && startsWith(github.event.label.name, 'test')) || github.event.action == 'opened' || github.event.action == 'reopened') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,7 +31,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           LABEL: ${{ github.event.label.name }}
-        run: node tools/test-labels.js run "$LABEL"
+          # Read only when the pull request opens: keel.config.json's testTitle.
+          TITLE: ${{ github.event.action != 'labeled' && github.event.pull_request.title || '' }}
+        run: node tools/test-labels.js run "$LABEL" "$TITLE"
 
   remove:
     if: (github.event_name == 'pull_request' && (github.event.action == 'closed' || (github.event.action == 'unlabeled' && startsWith(github.event.label.name, 'test')))) || github.event.ref_type == 'branch'

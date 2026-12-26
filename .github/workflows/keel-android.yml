@@ -12,6 +12,12 @@ name: Android build
 
 on:
   workflow_call:
+    inputs:
+      # false: a test build starts at once, beside its pull request's tests.
+      # main's build waits for them whatever this says.
+      test-builds-wait:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -48,13 +54,16 @@ jobs:
 
   test:
     needs: gate
-    if: needs.gate.outputs.build == 'true'
+    if: needs.gate.outputs.build == 'true' && (inputs.test-builds-wait || github.ref == 'refs/heads/main')
     permissions:
       contents: read
     uses: ./.github/workflows/tests.yml
 
   apk:
     needs: [gate, test]
+    if: >-
+      !cancelled() && needs.gate.outputs.build == 'true' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && !inputs.test-builds-wait && github.ref != 'refs/heads/main'))
     permissions:
       contents: write
       pull-requests: read
@@ -110,10 +119,16 @@ jobs:
           npx cap add android
           node tools/android-manifest.js
 
+      - name: The app's own part of the project
+        shell: bash
+        run: |
+          CMD="$(node tools/app-config.js steps.androidProject)"
+          eval "$CMD"
+
       - name: Icon and splash
         run: |
           ask() { node tools/app-config.js "$1"; }
-          npx --yes @capacitor/assets@3 generate --android \
+          npx --yes @capacitor/assets@3.0.5 generate --android \
             --iconBackgroundColor "$(ask iconBackground)" --iconBackgroundColorDark "$(ask iconBackground)" \
             --splashBackgroundColor "$(ask splashBackground)" --splashBackgroundColorDark "$(ask splashBackgroundDark)"
 
@@ -124,6 +139,12 @@ jobs:
           echo "version=$(node -p "require('./tools/build-www').appVersion()")" >> "$GITHUB_OUTPUT"
 
       - run: npx cap sync android
+
+      - name: The app's own native tests
+        shell: bash
+        run: |
+          CMD="$(node tools/app-config.js steps.androidTest)"
+          eval "$CMD"
 
       - name: Build
         working-directory: android
