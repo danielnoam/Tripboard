@@ -3373,7 +3373,7 @@
     TM.places(pins, moving ? moving.id : view.sel, new Map(route.map((p, i) => [p.id, i + 1])));
     TM.drag(moving && moving.lat != null ? moving.id : null, (at) => {
       const p = doc.places.find((x) => x.id === view.pick);
-      if (p) movePlace(p, at);
+      if (p) repin(p, at);
     });
     TM.route(route);
     TM.journeys(list.filter(M.isJourney));
@@ -3411,7 +3411,7 @@
   TM.onTap = ({ lat, lng }) => {
     if (view.pick) {
       const p = doc.places.find((x) => x.id === view.pick);
-      if (p) movePlace(p, { lat, lng });
+      if (p) repin(p, { lat, lng });
       else { view.pick = null; render(); }
       return;
     }
@@ -3419,7 +3419,7 @@
   };
   // A place moved on the map, by a tap or by dragging its pin. It stays
   // movable until Done, which opens the place again.
-  function movePlace(p, { lat, lng }) {
+  function repin(p, { lat, lng }) {
     for (const k of ["address", "placeId", "geoAt", "check"]) delete p[k];
     Object.assign(p, { lat, lng, updatedAt: new Date().toISOString() });
     save();

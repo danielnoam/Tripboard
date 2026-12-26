@@ -80,6 +80,26 @@ const SCREENS = ["#/", "#/trip/t1", "#/trip/t1/today", "#/trip/t1/map", "#/trip/
         });
       }
     }
+    await test("dragging a place to another day moves it and keeps its location, and Undo puts it back", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, serviceWorkers: "block" });
+      const page = await ctx.newPage(), errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(base);
+      await page.waitForFunction(() => window.Tripboard && window.Tripboard.views && window.Tripboard.views.doc);
+      await page.evaluate((d) => { window.Tripboard.views.adopt(d); location.hash = "#/trip/t1"; }, DEMO);
+      await page.locator(".card[data-id=p1]").waitFor();
+      const place = () => page.evaluate(() => { const p = window.Tripboard.views.doc.places.find((x) => x.id === "p1"); return [p.day, p.lat, p.lng]; });
+      await page.evaluate((to) => {
+        const dataTransfer = new DataTransfer(), card = document.querySelector(".card[data-id=p1]"), group = document.querySelector('[data-drop="' + to + '"]');
+        for (const [n, type] of [[card, "dragstart"], [group, "dragover"], [group, "drop"]]) n.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      }, day(1));
+      assert.deepStrictEqual(await place(), [day(1), 34.9671, 135.7727]);
+      await page.locator("#toast button").click();
+      await page.getByText("Undone.").waitFor();
+      assert.deepStrictEqual(await place(), [day(0), 34.9671, 135.7727]);
+      assert.deepStrictEqual(errors, []);
+      await ctx.close();
+    });
     await test("the phone's Google backup: no token or key in the copy, and a new phone starts from it", async () => {
       const COPY = "DATA:keel-backup/copy.json", errors = [];
       const phone = async (files) => {

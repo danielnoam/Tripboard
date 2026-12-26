@@ -38,6 +38,16 @@ test("every function in src/ is called somewhere", () => {
   assert.deepStrictEqual(unused.functions(ours, page).map((u) => short(u.file) + ":" + u.line + " " + u.name), []);
 });
 
+// The second one silently replaces the first: that is how dragging a place
+// to another day came to run the map's "move this pin" and lose its location.
+test("no file declares the same function twice at its top level", () => {
+  const twice = ours.flatMap((f) => {
+    const names = [...fs.readFileSync(f, "utf8").matchAll(/^  (?:async )?function (\w+)/gm)].map((m) => m[1]);
+    return names.filter((n, i) => names.indexOf(n) !== i).map((n) => short(f) + " " + n);
+  });
+  assert.deepStrictEqual(twice, []);
+});
+
 test("styles.css keeps RULES.md's motion rules", () => {
   assert.deepStrictEqual(motion.check(css), []);
 });
