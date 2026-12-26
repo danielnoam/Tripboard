@@ -1,7 +1,7 @@
 // Places from a Google Maps list, through Google's own exports (Google has
 // no API for saved lists, and a list's share link can't be read here):
 //   - Google Takeout → Saved: one CSV per list (Title, Note, URL, …).
-//     Its links rarely carry a location, so views.js finds each place
+//     Its links rarely carry a location, so views/importing.js finds each place
 //     again by name with Find by name.
 //   - My Maps → Export to KML/KMZ (KML only): placemarks with a location.
 //   - Takeout → Maps (your places): Saved Places.json (GeoJSON).
