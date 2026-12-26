@@ -80,7 +80,7 @@ test("styles.css keeps RULES.md's motion rules", () => {
 });
 
 test("styles.css uses sides that turn round in Hebrew", () => {
-  // The bubbles under the chosen tab are placed in physical px by views.js.
+  // The bubbles under the chosen tab are placed in physical px by views/frame.js.
   assert.deepStrictEqual(rtl.check(css, { allowed: [/\.(seg|tab)-bubble\b/, /\[dir="rtl"\]/] }), []);
 });
 
