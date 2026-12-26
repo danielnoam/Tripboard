@@ -2,62 +2,23 @@
 // the trip and place sheets. app.js starts it with the loaded data; every
 // change goes through save(), which keeps the store and the screen in step.
 (function () {
+  const UI = window.Tripboard.ui;
   const M = window.Tripboard.model;
   const icon = window.Tripboard.icon;
   const catIcon = window.Tripboard.catIcon;
+  const W = window.Tripboard.weather;
+  const OFF = window.Tripboard.offline;
+  const SHARE = window.Tripboard.share;
+  const TM = window.Tripboard.map;
+  const SET = window.Tripboard.settings;
+  const PL = window.Tripboard.places;
+  const SYNC = window.Tripboard.sync;
+  const DRIVE = window.Tripboard.drive;
+  const { $, el, radioKeys, toast, TAB_PAGE, TAB_BUBBLE, PAGE_OUT, onSpring, lessMotion, segBubble, swell, go, stamp,
+    openSheet, closeSheet, appPlugin, armDelete, confirmDelete, armConfirm, pressBounce, onHold, qHeld, openQuick,
+    quickMenus } = UI;
   // A category's mark, with the icon you picked: in your list, else the one its trip carries.
   const catMark = (id, tripId, cls) => window.Tripboard.catMark(id, tripId, cls);
-  const $ = (id) => document.getElementById(id);
-
-  // el("div.card", { onclick, text, attrs }, children…)
-  function el(spec, props, ...kids) {
-    const [tag, ...cls] = spec.split(".");
-    const n = document.createElement(tag || "div");
-    if (cls.length) n.className = cls.join(" ");
-    for (const [k, v] of Object.entries(props || {})) {
-      if (v == null || v === false) continue;
-      if (k === "text") n.textContent = v;
-      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
-      else if (k in n && k !== "list") n[k] = v;
-      else n.setAttribute(k, v === true ? "" : v);
-    }
-    for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid);
-    // A radio group is one Tab stop, on its checked option (radioKeys).
-    if (props && props.role === "radio") n.tabIndex = props["aria-checked"] === "true" ? 0 : -1;
-    return n;
-  }
-
-  // Radio groups (.seg): the arrow keys pick the next or previous option,
-  // mirrored right to left. Picking one repaints the group, so the focus
-  // goes back to the checked option of the group that's there now.
-  function radioKeys() {
-    const groups = () => [...document.querySelectorAll("[role=radiogroup]")];
-    const refocus = (gi) => {
-      const g = groups()[gi];
-      const on = g && g.querySelector("[role=radio][aria-checked=true]");
-      if (on && !g.contains(document.activeElement)) on.focus();
-    };
-    document.addEventListener("keydown", (e) => {
-      const r = e.target.closest && e.target.closest("[role=radio]");
-      const g = r && r.closest("[role=radiogroup]");
-      if (!g || e.altKey || e.ctrlKey || e.metaKey) return;
-      const back = { ArrowUp: true, ArrowDown: false, ArrowLeft: i18n.dir !== "rtl", ArrowRight: i18n.dir === "rtl" }[e.key];
-      if (back === undefined) return;
-      e.preventDefault();
-      const all = [...g.querySelectorAll("[role=radio]:not(:disabled)")];
-      const next = all[(all.indexOf(r) + (back ? -1 : 1) + all.length) % all.length];
-      if (!next || next === r) return;
-      const gi = groups().indexOf(g);
-      next.focus();
-      next.click();
-      refocus(gi);
-    });
-    document.addEventListener("click", (e) => {
-      const r = e.target.closest && e.target.closest("[role=radio]");
-      const g = r && r.closest("[role=radiogroup]");
-      if (g && r === document.activeElement) { const gi = groups().indexOf(g); setTimeout(() => refocus(gi)); }
-    }, true);
-  }
 
   const today = () => {
     const d = new Date();
@@ -145,21 +106,6 @@
     if (window.Tripboard.sync) window.Tripboard.sync.soon();
     if (window.Tripboard.share) window.Tripboard.share.soon();
   }
-
-  // A short note at the bottom, with Undo when the change can be taken back.
-  let toastTimer = null, undoUntil = 0;
-  function toast(text, undo, act) {
-    let box = $("toast");
-    if (!box) { box = el("div.toast", { role: "status" }); box.id = "toast"; document.body.append(box); }
-    clearTimeout(toastTimer);
-    const tap = undo || (act && act.run);
-    box.replaceChildren(el("span", { text }), ...(tap ? [el("button.btn.quiet", { type: "button", text: undo ? i18n.t("Undo") : act.label,
-      onclick: () => { box.hidden = true; undoUntil = 0; tap(); } })] : []));
-    box.hidden = false;
-    const ms = undo ? 8000 : act ? 6000 : 3000;
-    undoUntil = undo ? Date.now() + ms : 0;
-    toastTimer = setTimeout(() => { box.hidden = true; undoUntil = 0; }, ms);
-  }
   // What a sync brought from your other devices, the AI connector or a
   // shared trip's people, as one note. It waits for an Undo note to go, so
   // a sync never takes your Undo away.
@@ -178,7 +124,7 @@
     else if (removed.length) parts.push(i18n.tn(removed.length, "1 trip was deleted on another device.", "{n} trips were deleted on another device."));
     const one = added.length === 1 && !updated.length && !removed.length && view.trip !== added[0].id ? added[0] : null;
     const show = () => {
-      if (Date.now() < undoUntil) { clearTimeout(arrivalTimer); arrivalTimer = setTimeout(show, undoUntil - Date.now() + 200); return; }
+      if (Date.now() < UI.undoUntil) { clearTimeout(arrivalTimer); arrivalTimer = setTimeout(show, UI.undoUntil - Date.now() + 200); return; }
       toast(parts.join(" "), null, one ? { label: i18n.t("Open"), run: () => { go("#/trip/" + one.id); } } : null);
     };
     show();
@@ -466,7 +412,7 @@
     const c = btn.getBoundingClientRect();
     openQuick(btn, sel.labels[0] ? sel.labels[0].textContent : "", [...sel.options].map((o) => [o.value ? catMark(o.value, placeTrip && placeTrip.id) : "search", o.text,
       () => { sel.value = o.value; sel.dispatchEvent(new Event("change")); btn.focus(); }]), i18n.dir === "rtl" ? c.right : c.left, c.bottom + 4, keyboard);
-    [...qBox.children][sel.selectedIndex].classList.add("on");
+    [...UI.qBox.children][sel.selectedIndex].classList.add("on");
   }
   // ---------- A trip's board ----------
   const SORTS = [["time", i18n.t("Time"), "calendar"], ["area", i18n.t("Destination"), "pin"]];
@@ -719,11 +665,6 @@
   // the same small bounce while the one under it drifts a quarter the
   // other way and dims; Back sends it out to the end edge without one.
   // Under reduced motion the screens cross-fade and the circle jumps.
-  const springOf = (k, zeta) => window.Keel.motion.spring(k, 2 * zeta * Math.sqrt(k));
-  const TAB_PAGE = springOf(260, 0.78), TAB_BUBBLE = springOf(520, 0.68), PAGE_OUT = springOf(400, 1), PRESS = springOf(700, 0.38);
-  const LINEAR = !!(window.CSS && CSS.supports && CSS.supports("transition-timing-function", "linear(0, 1)"));
-  const onSpring = (s) => ({ duration: s.ms, easing: LINEAR ? s.curve : "cubic-bezier(0.2, 0.9, 0.3, 1)" });
-  const lessMotion = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const bubble = el("span.tab-bubble", { "aria-hidden": "true" });
   let tabMove = null;
 
@@ -761,7 +702,6 @@
   // bar's circle does. The switch is drawn again on each pick, so where
   // the pill was is kept from the tap.
   let segWas = null;
-  const segBubble = () => el("span.seg-bubble", { "aria-hidden": "true" });
   function segSpot(seg) {
     const b = seg && seg.querySelector(".seg-bubble");
     if (!b) return null;
@@ -784,12 +724,6 @@
       { duration: t.duration, easing: "linear" });
     b.animate([{ scale: "1 1" }, { scale: (1 + 0.12 * reach) + " " + (1 - 0.08 * reach), offset: 0.22 }, { scale: "1 1", offset: 0.6 }, { scale: "1 1" }],
       { duration: t.duration, easing: "ease-out" });
-  }
-  // A tab's icon, or the +'s, swells and settles when picked.
-  function swell(n, delay) {
-    if (!n || !n.animate || lessMotion()) return;
-    n.animate([{ transform: "none" }, { transform: "scale(1.22)", offset: 0.35 }, { transform: "scale(0.96)", offset: 0.7 }, { transform: "none" }],
-      { duration: 420, delay: delay || 0, easing: "ease-out" });
   }
 
   // What's on screen before a render, so the tab that leaves can be moved.
@@ -932,7 +866,6 @@
   // once the person says yes: their places' rough locations go to it.
   // The last forecast is kept on this device (localStorage
   // "tripboard.weather"), so a trip with no signal shows it, never synced.
-  const W = window.Tripboard.weather;
   const WX_KEY = "tripboard.weather";
   const WX_ICON = { clear: "sun", partly: "cloudSun", cloudy: "cloud", fog: "cloudFog", drizzle: "cloudDrizzle", rain: "cloudRain", snow: "cloudSnow", storm: "cloudLightning" };
   const WX_WORDS = { clear: i18n.t("Clear"), partly: i18n.t("Partly cloudy"), cloudy: i18n.t("Cloudy"), fog: i18n.t("Fog"), drizzle: i18n.t("Drizzle"), rain: i18n.t("Rain"), snow: i18n.t("Snow"), storm: i18n.t("Thunderstorms") };
@@ -1883,39 +1816,6 @@
       return journey && !p.arriveDay && view.sort === "time" ? [card, changeRow(p, trip)].filter(Boolean) : [card];
     }));
   }
-
-  // ---------- Back and Forward ----------
-  // Each screen is a hash (#/trip/…) and each open sheet a step of its own
-  // on top of it, so Back (the browser's, a mouse's side button, a phone's)
-  // closes the sheet, then leaves the screen, and Forward opens them again.
-  // A sheet closed in the app takes its step back off; until the browser has
-  // done that, the next move waits, or it would land on the wrong step.
-  const steps = [];
-  const waiting = [];
-  let owed = 0, flying = false, flyTimer = null, reviving = null;
-  function settle(fn) { if (flying || owed) waiting.push(fn); else fn(); }
-  function fly() {
-    if (flying) return;
-    if (owed) {
-      const n = owed;
-      owed = 0;
-      flying = true;
-      flyTimer = setTimeout(landed, 800);
-      history.go(-n);
-      return;
-    }
-    while (waiting.length && !flying && !owed) waiting.shift()();
-  }
-  function landed() { flying = false; clearTimeout(flyTimer); fly(); }
-  function go(hash, replace) {
-    settle(() => {
-      if (!replace) { location.hash = hash; return; }
-      // A screen put in another's place keeps that one's trail.
-      const s = history.state || {};
-      location.replace(hash);
-      if (Array.isArray(s.trail)) history.replaceState({ at: hash, trail: s.trail }, "");
-    });
-  }
   // Forward onto a sheet opens it on the same thing, if it's still there
   // (list names the doc's records; x null is a new one).
   function againOn(d, list, x, trip, open) {
@@ -1925,48 +1825,6 @@
       open(y || null, t);
     };
   }
-  function stepIn(d) {
-    if (steps.includes(d)) return;
-    steps.push(d);
-    if (reviving === d.id) { reviving = null; d.stepped = true; return; }
-    d.stepped = false;
-    const ids = steps.map((x) => x.id);
-    d.stepPush = () => { d.stepped = true; history.pushState({ ...history.state, sheets: ids }, ""); };
-    settle(d.stepPush);
-  }
-  function stepOut(d) {
-    const i = steps.indexOf(d);
-    if (i < 0) return;
-    for (const x of steps.splice(i)) {
-      if (x.stepped) owed++;
-      else if (waiting.includes(x.stepPush)) waiting.splice(waiting.indexOf(x.stepPush), 1);
-    }
-    fly();
-  }
-  window.addEventListener("popstate", () => {
-    if (flying) { landed(); return; }
-    const want = (history.state && history.state.sheets) || [];
-    let n = 0;
-    while (n < steps.length && n < want.length && steps[n].id === want[n]) n++;
-    for (const d of steps.splice(n).reverse()) leaveSheet(d);
-    // Forward onto a sheet: it opens again where it can (again() says how);
-    // where it can't, the step is skipped back over.
-    for (const id of want.slice(n)) {
-      const d = $(id);
-      reviving = id;
-      if (!d || d.open || !d.again || d.again() === false) { reviving = null; owed++; fly(); return; }
-    }
-  });
-  // Each history step knows the screens before it (trail), so the app's own
-  // back arrow can go back to where you came from instead of adding a step:
-  // Back after it then goes further back, not into the screen you left.
-  let here = null;
-  function stamp() {
-    const h = location.hash || "#/", s = history.state || {};
-    if (s.at === h && Array.isArray(s.trail)) { here = s; return; }
-    here = { ...s, at: h, trail: here && here.at !== h ? here.trail.concat(here.at).slice(-40) : (here ? here.trail : []) };
-    history.replaceState(here, "");
-  }
   function goUp(parent) {
     const trail = (history.state && history.state.trail) || [], d = depthOf(parent);
     for (let k = trail.length - 1; k >= 0; k--) {
@@ -1974,116 +1832,6 @@
       if (depthOf(trail[k]) <= d) break;
     }
     go(parent);
-  }
-
-  // ---------- Sheets ----------
-  const narrow = () => !window.matchMedia("(min-width: 720px)").matches;
-  // A sheet opens with the sheet itself in focus, never a field, so a
-  // phone doesn't throw up its keyboard before you tap where to type.
-  function openSheet(d, from) {
-    d.classList.remove("leaving");
-    d.showModal();
-    stepIn(d);
-    d.tabIndex = -1;
-    d.focus();
-    if (narrow() && d.classList.contains("page")) slideSheet(d, true);
-    else (narrow() ? motion.rise(d) : motion.dialogIn(d, from && from.getBoundingClientRect()));
-  }
-  // The dimming behind fades out with the sheet (styles.css, .leaving),
-  // and the sheet lets go of the page the moment it's out of sight.
-  async function closeSheet(d) {
-    if (!d.open || d.classList.contains("leaving")) return;
-    d.classList.add("leaving");
-    stepOut(d);
-    await (narrow() && d.classList.contains("page") ? slideSheet(d, false)
-      : narrow() ? sinkSheet(d) : fadeSheet(d));
-    // A tap beside the sheet while it was leaving reaches the page once it's
-    // closed (after its close event has taken its history step off).
-    const at = d.passOn;
-    d.passOn = null;
-    if (at) d.addEventListener("close", () => {
-      const n = document.elementFromPoint(at.x, at.y);
-      if (n && !n.closest("dialog")) n.click();
-    }, { once: true });
-    d.close();
-    d.classList.remove("leaving");
-  }
-  // Down and out on a plain ease-in: keel's sink rides the spring's settling
-  // tail long after the sheet has left the screen, holding the page.
-  function sinkSheet(d) {
-    if (!d.animate || lessMotion()) return motion.sink(d);
-    const a = d.animate([{ transform: "none" }, { transform: "translateY(100%)" }], { duration: 220, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" });
-    return a.finished.then(() => a.cancel(), () => {});
-  }
-  // On a wide screen a sheet fades out as its dimming does and closes then:
-  // keel's dialogOut is see-through by 70% of its spring and then held the
-  // page, invisible, for its settling tail.
-  function fadeSheet(d) {
-    if (!d.animate || lessMotion()) return motion.dialogOut(d);
-    const a = d.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.98)" }], { duration: 200, easing: "ease-out", fill: "forwards" });
-    return a.finished.then(() => a.cancel(), () => {});
-  }
-  // A full-screen editor on a phone is a screen like the others: in from
-  // the end edge with the small bounce, out the same way without it.
-  function slideSheet(d, open) {
-    if (!d.animate) return Promise.resolve();
-    const off = "translateX(" + (i18n.dir === "rtl" ? -100 : 100) + "%)";
-    const a = lessMotion() ? d.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration: 120, fill: "forwards" })
-      : open ? d.animate([{ transform: off }, { transform: "none" }], onSpring(TAB_PAGE))
-      : d.animate([{ transform: "none" }, { transform: off }], { ...onSpring(PAGE_OUT), fill: "forwards" });
-    return a.finished.then(() => a.cancel(), () => {});
-  }
-  // Leaving a sheet (Back, Escape, its back arrow, a tap outside) goes
-  // through its onLeave when it has one: the place sheet saves on the way out.
-  const leaveSheet = (d) => (d.classList.contains("leaving") ? null : d.onLeave ? d.onLeave() : closeSheet(d));
-  for (const d of document.querySelectorAll("dialog.sheet")) {
-    // A sheet on its way out still holds the page, so a second tap on its
-    // Save or Done would save twice and a tap beside it would be lost: a tap
-    // in it is dropped, and one beside it is passed on once it's gone.
-    d.addEventListener("click", (e) => {
-      if (!d.classList.contains("leaving")) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.target === d && e.isTrusted) d.passOn = { x: e.clientX, y: e.clientY };
-    }, true);
-    d.addEventListener("submit", (e) => { if (d.classList.contains("leaving")) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-    d.addEventListener("cancel", (e) => { e.preventDefault(); leaveSheet(d); });
-    d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("[data-close]")) leaveSheet(d); });
-    d.addEventListener("close", () => stepOut(d));
-  }
-  // The phone's Back button is the browser's Back (a sheet first, then the
-  // screen), and from the first screen puts the app away.
-  const appPlugin = window.Keel.platform && window.Keel.platform.plugin("App");
-  if (appPlugin) appPlugin.addListener("backButton", ({ canGoBack }) => {
-    const d = [...document.querySelectorAll("dialog[open]")].pop();
-    if (d && !steps.includes(d)) { if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); return; }
-    if (canGoBack || steps.length) history.back();
-    else if (appPlugin.minimizeApp) appPlugin.minimizeApp();
-    else appPlugin.exitApp();
-  });
-  // A delete button asks once more by changing its words, rather than a
-  // browser confirm() box.
-  function armDelete(btn, label, act) {
-    btn.textContent = label;
-    btn.onclick = () => {
-      if (btn.dataset.armed) { act(); return; }
-      btn.dataset.armed = "1";
-      btn.textContent = i18n.t("Tap again to delete");
-      setTimeout(() => { delete btn.dataset.armed; btn.textContent = label; }, 3000);
-    };
-  }
-
-  // "Delete …?" with Cancel and Delete; resolves true on Delete.
-  function confirmDelete(title, from) {
-    const d = $("confirmSheet");
-    $("confirmTitle").textContent = title;
-    $("confirmText").textContent = i18n.t("You can undo it right after.");
-    return new Promise((done) => {
-      let yes = false;
-      $("confirmGo").onclick = () => { yes = true; closeSheet(d); };
-      d.addEventListener("close", () => done(yes), { once: true });
-      openSheet(d, from);
-    });
   }
 
   // Trip sheet
@@ -2132,7 +1880,6 @@
   }
   // Offline, in Edit trip: OpenFreeMap's map around the trip's places,
   // kept on this device (offline.js).
-  const OFF = window.Tripboard.offline;
   function paintOffline() {
     const trip = editingTrip, box = $("offlineCard");
     if (!trip || !$("tripSheet").open) return;
@@ -2911,7 +2658,6 @@
   });
 
   // ---------- Sharing ----------
-  const SHARE = window.Tripboard.share;
   // A trip's share settings: what everyone gets, and anyone set apart.
   const SECTION_LABEL = () => [["expenses", i18n.t("Expenses")], ["files", i18n.t("Attachments")]];
   function personName(trip, m) {
@@ -3014,16 +2760,6 @@
       toast(i18n.t("Removed {name}.", { name: m.name || i18n.t("Someone") }));
     });
     return btn;
-  }
-  // A step that can't be taken back asks for a second tap.
-  function armConfirm(btn, label, act) {
-    btn.textContent = label;
-    btn.onclick = () => {
-      if (btn.dataset.armed) { delete btn.dataset.armed; act(); return; }
-      btn.dataset.armed = "1";
-      btn.textContent = i18n.t("Tap again to confirm");
-      setTimeout(() => { delete btn.dataset.armed; btn.textContent = label; }, 3000);
-    };
   }
 
   const invites = {};
@@ -3202,9 +2938,6 @@
 
 
   // ---------- The map ----------
-  const TM = window.Tripboard.map;
-  const SET = window.Tripboard.settings;
-  const PL = window.Tripboard.places;
   let mapFailed = null;
   // The map's places: the day picked on the map, and the importance and
   // category filters (the Plan's too; all when none picked).
@@ -4277,7 +4010,6 @@
   }
 
   // ---------- GitHub sync ----------
-  const SYNC = window.Tripboard.sync;
   let syncPaint = null;
   function ago(iso) {
     const s = Math.round((Date.now() - new Date(iso)) / 1000);
@@ -4431,7 +4163,6 @@
   // Dated copies of every trip beside GitHub sync, not a second sync: a
   // backup never merges on its own. Restoring one is the same as restoring
   // a backup file, and Undo takes it back.
-  const DRIVE = window.Tripboard.drive;
   const driveOn = () => !!(DRIVE && DRIVE.available);
   let driveList = null, driveBusy = false;
   const deviceName = () => { const P = window.Keel.platform || {}; return P.native ? (P.os === "ios" ? "iPhone" : "Android") : P.desktop ? (P.desktopOs === "linux" ? "Linux" : "Windows") : "Browser"; };
@@ -4717,119 +4448,9 @@
     render();
     return true;
   }
-  // The buttons at the top and the trips on Home sink under a finger or
-  // the mouse and spring back past their size when let go (hover, in
-  // styles.css, grows them a little). The bounce never holds anything up:
-  // a trip opens on the tap, and the card bounces as it slides away.
-  function pressBounce() {
-    const DEPTH = [[".bar .icon-btn", 0.84], [".trip-card", 0.96]];
-    let held = null;
-    const sink = (n) => DEPTH.find(([sel]) => n.matches(sel))[1];
-    document.addEventListener("pointerdown", (e) => {
-      const n = e.target.closest && e.target.closest(DEPTH.map(([sel]) => sel).join(", "));
-      if (!n || e.button > 0 || lessMotion() || !n.animate) return;
-      held = n;
-      n.getAnimations().filter((a) => a.id === "press").forEach((a) => a.cancel());
-      const a = n.animate([{ transform: "none" }, { transform: "scale(" + sink(n) + ")" }], { duration: 90, easing: "ease-out", fill: "forwards" });
-      a.id = "press";
-    });
-    const up = () => {
-      if (!held) return;
-      const n = held, from = new DOMMatrix(getComputedStyle(n).transform).a || sink(n);
-      held = null;
-      n.getAnimations().filter((a) => a.id === "press").forEach((a) => a.cancel());
-      const a = n.animate([{ transform: "scale(" + from + ")" }, { transform: "none" }], onSpring(PRESS));
-      a.id = "press";
-    };
-    for (const t of ["pointerup", "pointercancel", "dragstart"]) document.addEventListener(t, up);
-  }
-
-  // A long press (touch) or a right-click (mouse, or the keyboard's menu
-  // key) on what matches sel calls hold(node, x, y, keyboard, touch); it answers
-  // true when it did something. A tap still goes through at once; only a
-  // press held LONG_PRESS ms without moving counts, and the click that may
-  // follow it is swallowed.
-  const LONG_PRESS = 450;
-  function onHold(sel, hold) {
-    let timer = 0, swallow = false;
-    const at = (n) => n && n.closest && n.closest(sel);
-    const cancel = () => { clearTimeout(timer); timer = 0; };
-    document.addEventListener("pointerdown", (e) => {
-      // A long press that Android ended with its own menu has no click to
-      // swallow, so the swallow ends with it, not on the next tap.
-      if (swallow === "hold") swallow = false;
-      const node = at(e.target);
-      if (!node || e.pointerType === "mouse") return;
-      cancel();
-      const x0 = e.clientX, y0 = e.clientY;
-      timer = setTimeout(() => {
-        timer = 0;
-        if (hold(node, x0, y0, false, true)) { swallow = "hold"; if (navigator.vibrate) navigator.vibrate(10); }
-      }, LONG_PRESS);
-      const move = (m) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 10) cancel(); };
-      node.addEventListener("pointermove", move);
-      const done = () => { cancel(); node.removeEventListener("pointermove", move); };
-      node.addEventListener("pointerup", done, { once: true });
-      node.addEventListener("pointercancel", done, { once: true });
-    }, true);
-    document.addEventListener("contextmenu", (e) => {
-      const node = at(e.target);
-      if (!node) return;
-      if (swallow) { e.preventDefault(); return; }
-      if (hold(node, e.clientX, e.clientY, !e.clientX && !e.clientY)) { e.preventDefault(); cancel(); }
-    });
-    document.addEventListener("click", (e) => {
-      if (!swallow) return;
-      swallow = false;
-      if (at(e.target)) { e.preventDefault(); e.stopPropagation(); }
-    }, true);
-    return { swallow: () => { swallow = true; } };
-  }
-
-  // A small menu at the pointer (or under the item, from the keyboard):
-  // Home's trips get Edit and Delete; the Plan's places Select, Edit and
-  // Delete. Delete asks first (confirmDelete), then the toast offers Undo.
-  let qBox = null, qFrom = null;
-  const qHeld = [];
-  function closeQuick(refocus) {
-    if (!qBox) return;
-    qBox.remove();
-    qBox = null;
-    if (refocus && qFrom) qFrom.focus();
-  }
-  // items: [icon, label, go, danger]
-  function openQuick(from, label, items, x, y, keyboard) {
-    closeQuick();
-    qFrom = from;
-    qBox = el("div.quick-menu", { role: "menu", "aria-label": label }, items.map(([ico, text, go, danger]) =>
-      el("button" + (danger ? ".danger" : ""), { type: "button", role: "menuitem", onclick: () => { closeQuick(); go(); } }, typeof ico === "string" ? icon(ico) : ico, el("span", { text }))));
-    // Inside an open dialog, so it sits above it (a modal is on the top layer).
-    (from.closest("dialog[open]") || document.body).append(qBox);
-    window.Keel.place.menu(qBox, keyboard ? from.getBoundingClientRect() : { x, y });
-    motion.dropIn(qBox, keyboard ? from.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y });
-    if (keyboard) qBox.querySelector("button").focus();
-    return true;
-  }
-  function quickMenus() {
-    // A tap beside the open menu only closes it. A right-click beside it
-    // opens the next one at once (a right-click has no click to swallow, so
-    // swallowing it would eat the next right-click instead).
-    document.addEventListener("pointerdown", (e) => {
-      if (!qBox || qBox.contains(e.target)) return;
-      closeQuick();
-      if (e.button === 0) qHeld.forEach((h) => h.swallow());
-    }, true);
-    document.addEventListener("keydown", (e) => {
-      if (!qBox) return;
-      if (e.key === "Escape") { e.preventDefault(); closeQuick(true); return; }
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      e.preventDefault();
-      const items = [...qBox.querySelectorAll("button")];
-      const i = items.indexOf(document.activeElement);
-      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
-    });
-    for (const t of ["hashchange", "resize", "blur"]) window.addEventListener(t, () => closeQuick());
-    document.addEventListener("scroll", () => closeQuick(), true);
+  // The long press and right-click menus: a trip's on Home, a destination's
+  // on the Plan. Delete asks first (confirmDelete), then the toast offers Undo.
+  function holdMenus() {
     // Plan › Destination: a destination's name gets Set the day for all,
     // Take out (when it's inside another) and Add a place.
     qHeld.push(onHold(".area-head[data-dest], .area-col-head[data-dest]", (head, x, y, keyboard) => {
@@ -5057,6 +4678,7 @@
     window.Keel.place.sideRows(".seg, .filters, .map-days, .art-row");
     pressBounce();
     quickMenus();
+    holdMenus();
     placePicking();
     $("selectDone").append(icon("x"));
     $("selectDelete").prepend(icon("trash"));
