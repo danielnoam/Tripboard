@@ -1,13 +1,13 @@
 // The trip's map: MapLibre GL (src/vendor/, BSD-3), loaded the first time
 // a map is opened, on the map provider Settings picks (OpenFreeMap,
 // Google's 2D tiles or MapTiler), or its fallback when that one fails.
-// One map, kept for the visit; views.js gives it the places and hears taps.
+// One map, kept for the visit; views/map.js gives it the places and hears taps.
 //   TripMap.open(container, { chain, providers }) → { by, skipped }
 //   TripMap.places(list, selectedId)   pins, by importance
 //   TripMap.fit(list)                  frames them
 //   TripMap.route(list)                a line through them in order (a day's plan)
 //   TripMap.journeys(list)             each journey as a line between its two ends (a flight as an arc)
-//   TripMap.zoom(±1), TripMap.locate()  the map's own buttons (views.js draws them)
+//   TripMap.zoom(±1), TripMap.locate()  the map's own buttons (views/map.js draws them)
 //   TripMap.hover(id, on)              a pin stands out while its card is pointed at
 //   TripMap.drag(id, onDrop)           that place's pin can be dragged; onDrop({ lat, lng }) when let go
 //   TripMap.onPin = (id) => …, TripMap.onFocus = (id) => … (a pin pressed twice), TripMap.onTap = ({ lat, lng }) => …, TripMap.onLocateFail = () => …
@@ -211,7 +211,7 @@
     });
     map.touchZoomRotate.disableRotation();
     // Where am I: MapLibre's own, with its button hidden (styles.css); the
-    // map's buttons are views.js's.
+    // map's buttons are views/map.js's.
     geo = new lib.GeolocateControl({ positionOptions: { enableHighAccuracy: false } });
     geo.on("error", () => T.onLocateFail && T.onLocateFail());
     map.addControl(geo, "top-right");

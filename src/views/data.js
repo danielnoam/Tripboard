@@ -6,6 +6,7 @@
 (function () {
   const UI = window.Tripboard.ui;
   const M = window.Tripboard.model;
+  const icon = window.Tripboard.icon;
   const SET = window.Tripboard.settings;
   const { el, toast, go } = UI;
   // give() adds getters as they are, so V.doc is always the doc of now.
@@ -38,6 +39,7 @@
     if (s === "upcoming") { const n = M.daysUntil(t.start, today()); return n === 1 ? i18n.t("Tomorrow") : i18n.t("In {n} days", { n }); }
     return "";
   }
+  const underWay = (trip) => M.tripStatus(trip, today()) === "now";
   const daysLabel = (p) => (p.endDay ? dayLabel(p.day) + " – " + dayLabel(p.endDay) : dayLabel(p.day));
   const hm = (t) => (SET.get().display.clock === "12" ? fmt({ hour: "numeric", minute: "2-digit" }).format(new Date("2000-01-01T" + t + ":00")) : t);
   // On a day: a stay's check-in or check-out, when it's that day. Without
@@ -146,6 +148,16 @@
     });
   }
 
+  // Forward onto a sheet opens it on the same thing, if it's still there
+  // (list names the doc's records; x null is a new one).
+  function againOn(d, list, x, trip, open) {
+    d.again = () => {
+      const t = findTrip(trip.id), y = x && (doc[list] || []).find((z) => z.id === x.id);
+      if (!t || (x && !y)) return false;
+      open(y || null, t);
+    };
+  }
+
   const artUrl = (name) => (M.COVER_ART.includes(name) ? "assets/covers/" + name + ".svg" : null);
   async function coverUrl(trip) {
     if (!trip.cover) return null;
@@ -162,6 +174,10 @@
     coverUrl(trip).then((url) => { const src = url || artUrl(trip.art); if (src) box.append(el("img", { src, alt: "" })); });
     return box;
   }
+
+  // Importance as a flag in its colour.
+  const impFlag = (id) => icon("flag", "imp-flag imp-" + id);
+  const starsLabel = (n) => i18n.tn(n, "1 star", "{n} stars");
 
   // Sync's side: a doc it merged comes in as it is (already stamped by
   // whichever device made each change), and a cover it fetched is redrawn.
@@ -199,7 +215,7 @@
   V.give({
     catMark, today, asDate, fmt, dayLabel, rangeLabel, whenLabel, daysLabel, hm, timeLabel, destRange,
     get doc() { return doc; }, get store() { return store; }, covers, view, remember, setDoc, findTrip, placesOf,
-    meId, mayEdit, sees, lockForm, version, cats, begin, save, undoable, artUrl, coverUrl, coverBox, adopt,
-    unshared, coverChanged,
+    meId, mayEdit, sees, lockForm, version, cats, begin, save, undoable, againOn, underWay, impFlag, starsLabel,
+    artUrl, coverUrl, coverBox, adopt, unshared, coverChanged,
   });
 })();
