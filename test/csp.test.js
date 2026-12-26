@@ -23,7 +23,7 @@ test("index.html's policy is strict and the code needs nothing looser", () => {
   // classic script. Tripboard's (src/vendor/rtl-text/plugin.mjs, set in
   // src/map.js) is a module, which the worker import()s instead.
   const known = ["vendor/maplibre-gl-worker.mjs uses eval or new Function"];
-  assert.deepStrictEqual(csp.check(html, [...js("src"), ...js("src/keel"), ...js("src/vendor")]).filter((p) => !known.includes(p)), []);
+  assert.deepStrictEqual(csp.check(html, [...js("src"), ...js("src/views"), ...js("src/keel"), ...js("src/vendor")]).filter((p) => !known.includes(p)), []);
 });
 
 console.log(passed + " passed");

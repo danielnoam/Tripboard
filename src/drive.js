@@ -1,6 +1,6 @@
 // Tripboard: backups in Google Drive, beside GitHub sync rather than
 // instead of it, through keel's drive.js (src/keel/drive.js). What goes in
-// a backup and when one runs are Tripboard's own (src/views.js); this sets
+// a backup and when one runs are Tripboard's own (src/views/backups.js); this sets
 // keel's Drive up for Tripboard.
 //
 // A backup is one JSON file, the same shape as Storage → Save a backup

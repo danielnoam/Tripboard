@@ -1,6 +1,6 @@
 // The drift guard: everything the app can do has a CLI command and an MCP
 // tool, or a stated reason it can't (`node test/coverage.test.js`). It
-// reads the app itself (model.js, index.html, views.js, sync.js) and
+// reads the app itself (model.js, index.html, views.js and src/views/, sync.js) and
 // checks cli/coverage.js and cli/tools.js against it, so a new field,
 // sheet, Settings page, undoable action, repo file or model function
 // fails here until a tool covers it (CONTRIBUTING.md, "Every change works
@@ -16,6 +16,8 @@ const C = require("../cli/coverage.js");
 
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+// The screens: views.js and the files in src/views/.
+const screens = ["src/views.js", ...fs.readdirSync(path.join(root, "src/views")).map((f) => "src/views/" + f)].map(read).join("\n");
 let passed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log("  ok - " + name); }
@@ -64,13 +66,13 @@ test("every sheet in index.html", () => {
 });
 
 test("every Settings page", () => {
-  covers("Settings pages", new Set([...read("src/views.js").matchAll(/#\/settings\/([a-z]+)/g)].map((m) => m[1])), C.settings);
+  covers("Settings pages", new Set([...screens.matchAll(/#\/settings\/([a-z]+)/g)].map((m) => m[1])), C.settings);
 });
 
 test("everything the app can undo", () => {
-  const lines = read("src/views.js").split("\n").filter((l) => /\bundoable\(/.test(l) && !/function undoable/.test(l));
+  const lines = screens.split("\n").filter((l) => /\bundoable\(/.test(l) && !/function undoable/.test(l));
   const found = new Set(lines.flatMap((l) => [...l.matchAll(/i18n\.tn?\((?:[^,"()]+, )?"([^"]+)"/g)].map((m) => m[1])));
-  assert.ok(found.size >= 6, "found only " + found.size + " undoable actions; has views.js's undoable() changed shape? Update this test's pattern.");
+  assert.ok(found.size >= 6, "found only " + found.size + " undoable actions; has data.js's undoable() changed shape? Update this test's pattern.");
   covers("undoable actions", found, C.actions);
 });
 

@@ -110,7 +110,7 @@
   // Each built-in place category's icon; your own categories get a tag.
   const CAT = { sight: "camera", food: "utensils", nature: "trees", museum: "landmark", shopping: "bag", nightlife: "wine", stay: "bed", transport: "train", other: "pin" };
   window.Tripboard.catIcon = (id) => CAT[id] || "tag";
-  // A category's mark: the icon you picked (views.js sets catLook to find
+  // A category's mark: the icon you picked (views/data.js sets catLook to find
   // it, in your list or the trip's), else its own. An uploaded image is an <img>.
   window.Tripboard.catMark = (id, tripId, cls) => {
     const look = window.Tripboard.catLook;

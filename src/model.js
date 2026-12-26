@@ -810,7 +810,7 @@
   }
 
   // A backup file: the trips asked for (all when none), their places, and
-  // their covers as data URLs (added by views.js, which can read blobs).
+  // their covers as data URLs (added by views/backups.js, which can read blobs).
   const BACKUP_FORMAT = 1;
   function backupOf(doc, tripIds) {
     const ids = new Set(tripIds && tripIds.length ? tripIds : doc.trips.map((t) => t.id));
