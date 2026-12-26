@@ -39,8 +39,8 @@ Trade-offs. The page's Content-Security-Policy stays strict
 
 **Every platform.** It works in a browser, in the phone apps and in the
 desktop app, at phone and desktop width. A native plugin or permission is
-added in `package.json` and `tools/android-manifest.js` /
-`tools/ios-project.js` / `src-tauri/`, with its reason beside it.
+added in `package.json` and `tools/app-build.js` /
+`src-tauri/`, with its reason beside it.
 
 **Design.** Colours are tokens in `src/styles.css`, every theme passes
 WCAG AA (`test/contrast.test.js`), touch targets are 44 px, and every
