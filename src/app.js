@@ -5,7 +5,7 @@
 // ui.js (the generic parts), and views/ and views.js (the screens and
 // sheets).
 (function () {
-  const APP_VERSION = "0.9.0";
+  const APP_VERSION = "0.10.0";
   const K = window.Keel;
   const $ = (id) => document.getElementById(id);
   const T = window.Tripboard;

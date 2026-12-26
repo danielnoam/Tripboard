@@ -4,6 +4,16 @@ Every release of Tripboard, newest first, in words a person using it would
 use. Written only by `node tools/release.js x.y.z`, from the notes in
 `changes/`.
 
+## [0.10.0] - 2026-12-26
+
+### Added
+- Android: the phone's Google backup carries your trips, covers and settings to a new phone, with no sync token or map key in it. Files go in up to about 15 MB. Connect GitHub sync and shared trips again there. Android only.
+
+### Fixed
+- Android and iPhone: Save a copy on a file and Save a backup open the phone's share sheet, where you pick what to do with it. They did nothing in the phone apps before.
+- Android: Send… is there for an invite link and a published trip's link, as it is in the browser.
+- On a computer, dragging a place to another day moves it again. Since 0.7 it stayed where it was and lost its location and address, with no Undo.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
